@@ -1,0 +1,64 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller one-folder build for TurboFlash (windowed, requireAdministrator manifest)."""
+from pathlib import Path
+
+ROOT = Path(SPECPATH).resolve().parent
+ICON = ROOT / "assets" / "turboflash.ico"
+
+datas = [
+    (str(ROOT / "manifests" / "sources.toml"), "manifests"),
+    (str(ROOT / "manifests" / "tool_hashes.toml"), "manifests"),
+    (str(ROOT / "assets" / "turboflash.png"), "assets"),
+    (str(ROOT / "assets" / "turboflash.ico"), "assets"),
+    (str(ROOT / "LICENSE"), "."),
+    (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
+]
+
+a = Analysis(
+    [str(ROOT / "src" / "turboflash" / "__main__.py")],
+    pathex=[str(ROOT / "src")],
+    binaries=[],
+    datas=datas,
+    hiddenimports=["PySide6.QtSvg"],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[
+        "pytest", "tkinter", "unittest",
+        "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQml", "PySide6.QtQuick",
+    ],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="TurboFlash",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=str(ICON) if ICON.is_file() else None,
+    version=str(ROOT / "packaging" / "version_info.txt"),
+    manifest=str(ROOT / "packaging" / "TurboFlash.manifest"),
+    uac_admin=True,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="TurboFlash",
+)

@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Test, lint and package (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      QT_QPA_PLATFORM: offscreen
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package and dev/build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,build]"
+
+      - name: Ruff lint
+        run: python -m ruff check src tests
+
+      - name: Mypy type check (non-UI modules)
+        run: python -m mypy src
+
+      - name: Pytest (offscreen Qt + coverage)
+        run: python -m pytest -q --cov=turboflash --cov-report=term-missing --cov-report=xml:coverage.xml
+
+      - name: Compile check
+        run: python -m compileall -q src
+
+      - name: pip dependency check
+        run: python -m pip check
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build one-folder app, portable ZIP and installer
+        run: pwsh -NoProfile -File packaging/build.ps1 -SkipTests
+
+      - name: Smoke test packaged executable
+        run: |
+          $exe = "dist\TurboFlash\TurboFlash.exe"
+          if (-not (Test-Path -LiteralPath $exe)) { throw "Packaged executable missing: $exe" }
+          $p = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Packaged smoke test failed with exit code $($p.ExitCode)" }
+          $logDir = Join-Path $env:LOCALAPPDATA "TurboFlash\logs"
+          $log = Get-ChildItem -LiteralPath $logDir -Filter "*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $log) { throw "No audit log written by packaged smoke test." }
+          Get-Content -LiteralPath $log.FullName -Tail 3
+          Get-ChildItem -LiteralPath "dist" | Select-Object Name, Length
+
+      - name: Upload test coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TurboFlash-windows-x64-unsigned
+          path: |
+            dist/TurboFlash-Setup-*.exe
+            dist/TurboFlash-*-portable.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

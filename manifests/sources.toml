@@ -1,0 +1,25 @@
+# TurboFlash source/tool manifest.
+# Paths point at user-supplied, locally installed tools/assets. Nothing here is redistributed.
+
+[paths]
+umt_online = 'C:\UMTOnline'
+ultimate_sams_dir = 'C:\UMTOnline\UltimateSams'
+qc_fire_dir = 'C:\UMTOnline\QcFire'
+hacktivator_dir = 'G:\Hacktivator'
+hacktivator_win = 'G:\Hacktivator\win-x64'
+ramdisk_dir = 'C:\UMT\iphone_ramdisk_module'
+samsung_adb = 'C:\UMTOnline\UltimateSams\adb.exe'
+qualcomm_adb = 'C:\UMTOnline\QcFire\adb.exe'
+qualcomm_fastboot = 'C:\UMTOnline\QcFire\fastboot.exe'
+ultimate_mtk_dir = 'C:\UMTOnline\UltimateMTK2'
+ultimate_hst_dir = 'C:\UMTOnline\UltimateHST'
+unisoc_module_dir = 'C:\UMT\unisoc_module'
+unisoc_team_dir = 'C:\UmtTeam\unisoc_module'
+
+[bootra1n]
+# bootra1n-x86_64-0.10.1-20200408.iso
+iso = "D:\\Bootable ISO's\\bootra1n-x86_64-0.10.1-20200408.iso"
+sha256 = '846f3c9951a7fd27d164ca80b6d633944ce2c8d1ea3269f0f252e439191348ef'
+size = 430964736
+mode = 'raw'
+name = 'bootra1n 0.10.1 (Void Linux x86_64 + checkra1n)'

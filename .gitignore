@@ -1,0 +1,40 @@
+# Python / virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+
+# Local runtime output
+backups/
+logs/
+*.log
+*.pid
+.env
+.env.*
+
+# Certificates / signing material
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+!packaging/*.example
+
+# Reverse-engineering generated/extracted binaries and vendor artifacts
+reverse-engineering/extracts/
+reverse-engineering/ghidra/projects/
+
+# Local IDE/OS files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
