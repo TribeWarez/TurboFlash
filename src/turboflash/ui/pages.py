@@ -401,10 +401,13 @@ class PluginPage(QWidget):
         top.addWidget(self.last_scan_label)
         top.addStretch(1)
         models = self._variant_models()
-        self.supported_variants_label = QLabel(f"{len(models)} documented models & variants")
+        variants_summary = supported_variants_summary(self.plugin.id)
+        self.supported_variants_label = QLabel(
+            f"{len(models)} documented models & variants — {variants_summary}")
         self.supported_variants_label.setObjectName("opHint")
+        self.supported_variants_label.setWordWrap(True)
         self.supported_variants_label.setToolTip(
-            "Open the searchable model/variant picker for the full documented list.")
+            f"{variants_summary}\n\nOpen the searchable model/variant picker for the full documented list.")
         top.addWidget(self.supported_variants_label)
         self.variant_picker_btn = IconButton("Models", "search", color_role="text_soft", icon_size=13)
         self.variant_picker_btn.setObjectName("ghostButton")
