@@ -1,13 +1,169 @@
 """Inline SVG icons rendered to QIcon/QPixmap without external assets."""
 from __future__ import annotations
 
+import re
 import tempfile
 from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
-from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
+
+from turboflash.core.paths import resource_path
+
+# Real brand/vendor logo assets under assets/brands (rendered theme-aware).
+_BRAND_FILES: dict[str, str] = {
+    "samsung": "samsung.svg",
+    "qualcomm": "qualcomm.svg",
+    "apple": "apple.svg",
+    "mediatek": "mediatek.svg",
+    "unisoc": "unisoc.png",
+    "xiaomi": "xiaomi.svg",
+    "huawei": "huawei.svg",
+    "honor": "honor.svg",
+}
+_BRAND_ALIASES: dict[str, str] = {f"brand_{name}": name for name in _BRAND_FILES}
+_BRAND_VIEWBOXES: dict[str, str] = {
+    "samsung": "0 10 24 4",
+    "qualcomm": "1.5 0 21 24",
+    "apple": "2 0 20 24",
+    "mediatek": "0 8.8 24 6.4",
+    "xiaomi": "0 0 24 24",
+    "huawei": "0 3 24 18",
+    "honor": "0 9.5 24 5",
+}
+_BRAND_WIDTH_FACTORS: dict[str, float] = {
+    "samsung": 2.5,
+    "qualcomm": 1.0,
+    "apple": 1.0,
+    "mediatek": 2.4,
+    "unisoc": 2.8,
+    "xiaomi": 1.0,
+    "huawei": 1.4,
+    "honor": 2.4,
+}
+
+
+def normalize_brand_icon(name: str) -> str:
+    key = (name or "").strip().lower()
+    if key in _BRAND_FILES:
+        return key
+    return _BRAND_ALIASES.get(key, "")
+
+
+def is_brand_icon(name: str) -> bool:
+    return bool(normalize_brand_icon(name))
+
+
+def brand_icon_width(name: str, height: int = 24) -> int:
+    """Width of a brand logo tile for a given height (wordmarks get wider tiles)."""
+    brand = normalize_brand_icon(name)
+    if not brand:
+        return int(height)
+    return max(int(height), int(round(int(height) * _BRAND_WIDTH_FACTORS.get(brand, 1.0))))
+
+
+def _fit_aspect(max_w: float, max_h: float, aspect: float) -> tuple[float, float]:
+    max_w = max(1.0, float(max_w))
+    max_h = max(1.0, float(max_h))
+    if aspect <= 0:
+        return max_w, max_h
+    if max_w / max_h > aspect:
+        return max_h * aspect, max_h
+    return max_w, max_w / aspect
+
+
+def _paint_svg(svg_text: str, box_w: int, box_h: int,
+               target_w: float, target_h: float) -> QPixmap:
+    scale = 2
+    box_w = max(1, int(box_w))
+    box_h = max(1, int(box_h))
+    pix = QPixmap(box_w * scale, box_h * scale)
+    pix.fill(Qt.transparent)
+    renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    tw = max(1.0, float(target_w) * scale)
+    th = max(1.0, float(target_h) * scale)
+    x = (box_w * scale - tw) / 2.0
+    y = (box_h * scale - th) / 2.0
+    renderer.render(painter, QRectF(x, y, tw, th))
+    painter.end()
+    pix.setDevicePixelRatio(float(scale))
+    return pix
+
+
+def _load_brand_svg(brand: str, color: str) -> tuple[str, float]:
+    path = resource_path("assets", "brands", _BRAND_FILES.get(brand, ""))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return "", 1.0
+    viewbox = _BRAND_VIEWBOXES.get(brand, "0 0 24 24")
+    text = re.sub(r'viewBox="[^"]*"', f'viewBox="{viewbox}"', text, count=1)
+    text = text.replace("<svg ", f'<svg fill="{color}" ', 1)
+    parts = viewbox.split()
+    try:
+        aspect = float(parts[2]) / float(parts[3])
+    except (IndexError, ValueError, ZeroDivisionError):
+        aspect = 1.0
+    return text, aspect
+
+
+def _raster_brand_pixmap(path: Path, color: str, box_w: int, box_h: int) -> QPixmap:
+    scale = 2
+    box_w = max(1, int(box_w))
+    box_h = max(1, int(box_h))
+    canvas_w, canvas_h = box_w * scale, box_h * scale
+    image = QImage(str(path))
+    if image.isNull():
+        pix = QPixmap(canvas_w, canvas_h)
+        pix.fill(Qt.transparent)
+        pix.setDevicePixelRatio(float(scale))
+        return pix
+    scaled = image.scaled(canvas_w, canvas_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    tinted = QImage(scaled.size(), QImage.Format_ARGB32)
+    tinted.fill(Qt.transparent)
+    painter = QPainter(tinted)
+    painter.fillRect(tinted.rect(), QColor(color))
+    painter.end()
+    painter = QPainter(tinted)
+    painter.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+    painter.drawImage(0, 0, scaled)
+    painter.end()
+    pix = QPixmap(canvas_w, canvas_h)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.drawImage((canvas_w - scaled.width()) // 2, (canvas_h - scaled.height()) // 2, tinted)
+    painter.end()
+    pix.setDevicePixelRatio(float(scale))
+    return pix
+
+
+@lru_cache(maxsize=512)
+def make_box_pixmap(name: str, color: str = "#c9d6e5", width: int = 20, height: int | None = None,
+                    stroke: float = 1.9) -> QPixmap:
+    """Render a brand logo or normal icon into an arbitrary canvas, centered with aspect preserved."""
+    box_h = int(height if height is not None else width)
+    brand = normalize_brand_icon(name)
+    if brand:
+        if brand == "unisoc":
+            return _raster_brand_pixmap(resource_path("assets", "brands", _BRAND_FILES[brand]),
+                                        color, int(width), box_h)
+        svg_text, aspect = _load_brand_svg(brand, color)
+        if svg_text:
+            tw, th = _fit_aspect(int(width), box_h, aspect)
+            return _paint_svg(svg_text, int(width), box_h, tw, th)
+    paths = _PATHS.get(name) or _PATHS["info"]
+    svg_text = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
+        f'fill="none" stroke="{color}" stroke-width="{stroke}" stroke-linecap="round" '
+        f'stroke-linejoin="round">{paths}</svg>'
+    )
+    side = min(int(width), box_h)
+    return _paint_svg(svg_text, int(width), box_h, side, side)
+
 
 # Simple 24x24 stroke icons (Lucide-style geometry, no external files).
 _PATHS: dict[str, str] = {
@@ -49,6 +205,8 @@ _PATHS: dict[str, str] = {
 
 @lru_cache(maxsize=256)
 def make_pixmap(name: str, color: str = "#c9d6e5", size: int = 20, stroke: float = 1.9) -> QPixmap:
+    if is_brand_icon(name):
+        return make_box_pixmap(name, color, size, size, stroke)
     paths = _PATHS.get(name) or _PATHS["info"]
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
@@ -67,31 +225,50 @@ def make_pixmap(name: str, color: str = "#c9d6e5", size: int = 20, stroke: float
     return pix
 
 
-def make_icon(name: str, color: str = "#c9d6e5", size: int = 20, stroke: float = 1.9) -> QIcon:
+def make_icon(name: str, color: str = "#c9d6e5", size: int = 20, stroke: float = 1.9,
+              width: int | None = None, height: int | None = None) -> QIcon:
+    if width is not None or height is not None:
+        return QIcon(make_box_pixmap(
+            name, color, int(width if width is not None else size),
+            int(height if height is not None else size), stroke))
+    if is_brand_icon(name):
+        return QIcon(make_box_pixmap(name, color, size, size, stroke))
     return QIcon(make_pixmap(name, color, size, stroke))
 
 
 _CHECKBOX_UNCHECKED = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">'
-    '<rect x="5" y="5" width="26" height="26" rx="6" fill="#0d131a" stroke="#40546b" stroke-width="2.5"/>'
+    '<rect x="5" y="5" width="26" height="26" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="2.5"/>'
     '</svg>'
 )
 _CHECKBOX_CHECKED = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">'
-    '<rect x="5" y="5" width="26" height="26" rx="6" fill="#1f6feb" stroke="#58a6ff" stroke-width="2.5"/>'
-    '<path d="M11 18.5l4.5 4.5L25.5 13" fill="none" stroke="#ffffff" stroke-width="3.4" '
+    '<rect x="5" y="5" width="26" height="26" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="2.5"/>'
+    '<path d="M11 18.5l4.5 4.5L25.5 13" fill="none" stroke="{check}" stroke-width="3.4" '
     'stroke-linecap="round" stroke-linejoin="round"/>'
     '</svg>'
 )
 
 
-@lru_cache(maxsize=1)
-def checkbox_qss() -> str:
-    """Generate checkbox indicator PNGs once and return QSS rules referencing them."""
+@lru_cache(maxsize=16)
+def checkbox_qss(theme=None) -> str:
+    """Generate theme-aware checkbox indicator PNGs once and return QSS rules."""
+    if theme is None:
+        from turboflash.ui.themes import current_theme
+        theme = current_theme()
+    elif isinstance(theme, str):
+        from turboflash.ui.themes import get_theme
+        theme = get_theme(theme)
+    key = getattr(theme, "key", "dark")
+    unchecked = _CHECKBOX_UNCHECKED.format(fill=theme.input_bg, stroke=theme.checkbox_border)
+    checked = _CHECKBOX_CHECKED.format(fill=theme.primary_bg, stroke=theme.accent, check=theme.primary_ink)
     out_dir = Path(tempfile.gettempdir()) / "turboflash_ui_assets"
     out_dir.mkdir(parents=True, exist_ok=True)
     paths: dict[str, str] = {}
-    for name, svg in (("checkbox_unchecked", _CHECKBOX_UNCHECKED), ("checkbox_checked", _CHECKBOX_CHECKED)):
+    for name, svg in (
+        (f"checkbox_unchecked_{key}", unchecked),
+        (f"checkbox_checked_{key}", checked),
+    ):
         png = out_dir / f"{name}.png"
         if not png.exists():
             img = QImage(36, 36, QImage.Format_ARGB32)
@@ -103,8 +280,10 @@ def checkbox_qss() -> str:
             painter.end()
             img.save(str(png), "PNG")
         paths[name] = str(png).replace("\\", "/")
+    unchecked_name = f"checkbox_unchecked_{key}"
+    checked_name = f"checkbox_checked_{key}"
     return (
-        f'QCheckBox::indicator {{ width: 18px; height: 18px; image: url("{paths["checkbox_unchecked"]}"); }}'
-        f'QCheckBox::indicator:checked {{ image: url("{paths["checkbox_checked"]}"); }}'
+        f'QCheckBox::indicator {{ width: 18px; height: 18px; image: url("{paths[unchecked_name]}"); }}'
+        f'QCheckBox::indicator:checked {{ image: url("{paths[checked_name]}"); }}'
         'QCheckBox::indicator:disabled { opacity: 0.5; }'
     )

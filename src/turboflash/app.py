@@ -22,8 +22,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from turboflash.core.audit import AuditLogger
     from turboflash.core.paths import resource_path
-    from turboflash.core.settings import load_settings
-    from turboflash.ui.main_window import APP_STYLE, MainWindow
+    from turboflash.core.settings import DEFAULTS, load_settings
+    from turboflash.ui.main_window import MainWindow
+    from turboflash.ui.themes import apply_theme
 
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(args)
@@ -31,11 +32,13 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 10))
-    app.setStyleSheet(APP_STYLE)
-    icon_file = resource_path("assets", "turboflash.png")
+    settings = load_settings()
+    apply_theme(app, str(settings.adv("theme", DEFAULTS["advanced"]["theme"])))
+    icon_file = resource_path("assets", "icon_purple.webp")
+    if not icon_file.is_file():
+        icon_file = resource_path("assets", "turboflash.png")
     if icon_file.is_file():
         app.setWindowIcon(QIcon(str(icon_file)))
-    settings = load_settings()
     audit = AuditLogger()
     audit.write(f"TurboFlash {__version__} started" + (" (smoke test)" if smoke else ""))
     window = MainWindow(settings=settings, audit=audit)

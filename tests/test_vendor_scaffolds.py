@@ -112,21 +112,17 @@ def test_vendor_reboot_requires_confirm_and_dry_run(monkeypatch):
     assert not res.ok and "Invalid mode" in res.message
 
 
-def test_vendor_launch_tool_and_guide(tmp_path, monkeypatch):
+def test_vendor_fallback_launchers_removed_and_guide(tmp_path, monkeypatch):
     plugin = MediaTekPlugin(load_settings(user_path=""))
-    plugin.settings.paths["ultimate_mtk_dir"] = str(tmp_path / "missing-tool-dir")
     res = plugin.run("launch_tool", make_ctx("mediatek", "launch_tool"))
-    assert not res.ok and "not found" in res.message
-    exe = tmp_path / "UltimateMTK.exe"
-    exe.write_bytes(b"dummy")
-    plugin.settings.paths["ultimate_mtk_dir"] = str(tmp_path)
-    ctx = make_ctx("mediatek", "launch_tool")
-    ctx.dry_run = True
-    res = plugin.run("launch_tool", ctx)
-    assert res.ok and res.data["exe"] == str(exe)
+    assert not res.ok and "Unknown MediaTek operation" in res.message
+    assert "launch_tool" not in {op.id for op in plugin.operations()}
+    assert "launch" not in {op.id for op in plugin.operations()}
 
     res = plugin.run("guide", make_ctx("mediatek", "guide"))
     assert res.ok and "MediaTek scaffold" in res.data["guide"]
+    assert "fallback launcher has been removed" in res.data["guide"]
+    assert "natively over USB" in res.data["guide"]
 
 
 def test_registry_contains_all_vendor_plugins():

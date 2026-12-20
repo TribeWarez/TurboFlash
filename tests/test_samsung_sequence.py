@@ -79,3 +79,56 @@ def test_enable_adb_dry_run(monkeypatch):
     ctx.dry_run = True
     res = plugin.run("enable_adb_at", ctx)
     assert res.ok and res.data["sequence"] == ADB_AT_SEQUENCE and seen == []
+
+
+def test_read_info_at_and_at_command(monkeypatch):
+    calls = []
+
+    def fake_send(port, cmd, wait=1.5):
+        calls.append((port, cmd))
+        return True, "AT+DEVCONINFO\r\nModel: SM-G950F\r\nOK\r\n", ""
+
+    monkeypatch.setattr(samsung_module, "send_at_command", fake_send)
+    plugin = SamsungPlugin(load_settings())
+    res = plugin.run("read_info_at", make_ctx(port="COM9"))
+    assert res.ok and res.data["raw"].startswith("AT+DEVCONINFO")
+    assert calls[-1] == ("COM9", "AT+DEVCONINFO")
+    res = plugin.run("at_command", make_ctx(port="COM9", command="AT"))
+    assert not res.ok and "Confirmation required" in res.message
+    res = plugin.run("at_command", make_ctx(port="COM9", command="AT", confirm="CONFIRM"))
+    assert res.ok and res.data["raw"].startswith("AT+DEVCONINFO")
+    res = plugin.run("at_command", make_ctx(port="COM9", command="", confirm="CONFIRM"))
+    assert not res.ok and "No AT command" in res.message
+
+
+def test_samsung_adb_info_and_reboot(monkeypatch):
+    from turboflash.core.process import ProcessResult
+    from turboflash.device.adb import AdbDevice
+
+    class FakeAdb:
+        available = True
+        path = "native-usb"
+
+        def devices(self):
+            return [AdbDevice("SER1", "device", {"model": "SM-G950F"})]
+
+        def getprops(self, serial, keys):
+            assert serial == "SER1"
+            return {"ro.product.model": "SM-G950F", "ro.product.manufacturer": "samsung"}
+
+        def reboot(self, serial, target=""):
+            return ProcessResult(["adb-native", serial, target], 0, "ok", "")
+
+    monkeypatch.setattr(SamsungPlugin, "_adb", lambda self: FakeAdb())
+    plugin = SamsungPlugin(load_settings())
+    res = plugin.run("adb_info", make_ctx(serial="SER1"))
+    assert res.ok and res.data["serial"] == "SER1"
+    assert res.data["properties"]["ro.product.model"] == "SM-G950F"
+    res = plugin.run("adb_reboot", make_ctx(serial="SER1", target="recovery"))
+    assert not res.ok and "Confirmation required" in res.message
+    ctx = make_ctx(serial="SER1", target="recovery", confirm="CONFIRM")
+    ctx.dry_run = True
+    res = plugin.run("adb_reboot", ctx)
+    assert res.ok and res.data["target"] == "recovery"
+    res = plugin.run("adb_reboot", make_ctx(serial="SER1", target="recovery", confirm="CONFIRM"))
+    assert res.ok and res.data["serial"] == "SER1"

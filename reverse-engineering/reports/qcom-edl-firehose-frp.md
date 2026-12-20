@@ -190,3 +190,48 @@ Full suite after this work: **66 passed**.
 | Fastboot EDL candidates | `dynamic/strings_dump.txt`: `oem edl`, `reboot-edl`, `oem reboot-edl`; implemented in `FastbootClient.try_edl` |
 | Fastboot FRP `erase:frp` | unpacked strings VA `0x98dda0`, `0x98e1a4` |
 | Implemented Python protocol | `src/turboflash/device/qcom_edl.py`; `tests/test_qcom_edl.py` |
+
+## 6. Real-flashability implementation (2026-12-18)
+
+### 6.1 Firehose write engine (`device/qcom_edl.py`)
+
+- Recovered templates added as `xml_program` (`0x9d0ffc`) and `xml_patch` (`0x9cc2d0` / `0x9d1308`), with XML attribute escaping and optional `filename`/`slot`.
+- `FirehoseClient.program_sectors()`: sends `<program>` XML and requires setup ACK, streams sector-aligned chunks bounded by the negotiated payload size (bytes-like, file-like, or callable sources), optionally emits a zero-length USB packet (`PyUsbEdlTransport.write_zlp`) when `ZlpAwareHost` is active and the chunk is a multiple of the max packet size, supports progress/cancel, then waits for a final ACK (default 120 s timeout) and raises `FirehoseNak` on NAK.
+- `FirehoseClient.patch()`: sends `<patch filename="DISK" .../>` and waits for ACK/NAK.
+- Response handling hardened: `_recv_response` accumulates log-only `<data>` documents until an ACK/NAK arrives (and fails fast on malformed XML); `<read>` uses `_recv_read_response` with the same tolerance.
+- `EdlSession.configure()` parses all payload-size response attribute variants and clamps to 1 sector..16 MiB, tracks `ZlpAwareHost`, and maps auth-restricted loader responses (`only nop and sig`, `validation is enabled`, etc.) to an explicit “authenticated loader required; TurboFlash does not bypass loader authentication” error.
+- Geometry/partition helpers: `DiskGeometry` / `parse_gpt_geometry`, `EdlSession.read_geometry()`, `scan_partitions(luns)` (default LUN 0–5, skipping unreadable LUNs), `find_partition(name, luns)`, session `program_sectors()` / `patch()`.
+
+### 6.2 Package planner (`device/qcom_package.py`)
+
+- `discover_packages(folder)` recursively finds `rawprogram*.xml`, pairs `patch*.xml` by index or single patch in the same folder, resolves a matching Firehose loader near the XML/root, and flags risk candidates (`wipe_variant` for name hints `wipe/erase/format/clean`; `gpt_replace` when entries replace `PrimaryGPT`/`BackupGPT` or reference `gpt_main`/`gpt_backup`).
+- `build_flash_plan()` parses `<program>`, `<erase>` and `<patch>` entries with:
+  - safe package-relative file resolution (rejects absolute paths and traversal outside the package folder);
+  - `NUM_DISK_SECTORS` expression evaluation (handles trailing-dot literals, defers to live device geometry when needed);
+  - Android sparse image parsing/expansion (`0xED26FF3A`, RAW `0xCAC1`, FILL `0xCAC2`, skipping DONT_CARE/CRC32, validating chunk geometry and expanded size equals declared sectors);
+  - patch validation (`filename="DISK"` only, sector offsets/sizes, safe expression characters for values such as `CRC32(...)`/`NUM_DISK_SECTORS-...`);
+  - image size checks, LUN 0–5 and sector-size (512/4096) checks, overlap rejection within a LUN, and GPT replacement tracking;
+  - serialisable `FlashPlan.to_dict()` with ops/program/patch/erase counts, total bytes, risks/warnings and `needs_geometry`.
+- `validate_plan_against_gpt(plan, gpt_by_lun)` checks sector size, that non-GPT labels exist on the declared LUN, and that write ranges stay inside the live partition bounds.
+- `FileRegionSource` / `FillSource` / `make_program_source` / `read_expected_bytes` provide streaming sources (including zero padding for short single-partition images) and bounded read-back verification data.
+
+### 6.3 New operations (plugin / CLI / UI)
+
+| Operation | Gates | Notes |
+|---|---|---|
+| `edl_plan` — CLI `qualcomm edl-plan` | safe, no device access | Auto-discovery; ambiguous candidates require `select=<n>` or explicit `rawprogram`; wipe variants require `allow_wipe=1`; returns full plan JSON. |
+| `edl_backup_partition` — `qualcomm edl-backup-partition` | safe read-only | GPT name scan across LUNs (`--lun auto`) or manual range; saves SHA-256-verified backup under `backups/edl/`. |
+| `edl_flash_partition` — `qualcomm edl-flash-partition` | destructive/experimental: `CONFIRM` + `FLASH_<PARTITION>` | Raw or sparse image; partition bounds/size validation; backs up existing partition (unless skipped); programs; optional read-back verify; optional reset. |
+| `edl_flash_package` — `qualcomm edl-flash-package` | destructive/experimental: `CONFIRM` + `FLASH_PACKAGE` | Re-plans with live disk geometry, validates sector size + live GPT before any write, backs up GPT + plan JSON, executes program/patch/erase ops in order with progress, optional critical/all read-back verify, optional reset; failure reports partial completed ops. |
+| `edl_frp_erase` (hardened) — `qualcomm edl-frp-erase` | destructive/experimental: `CONFIRM` + `ERASE_FRP` | `--lun auto` scans LUN 0–5 for `frp` case-insensitively; backup, erase, read-back blank check, optional reset; never auto-selects `persist`/`misc`. |
+| `fastboot_frp_erase` — `qualcomm fastboot-frp-erase` | destructive/experimental: `CONFIRM` + `ERASE_FRP` | `fastboot erase frp`; reports locked-bootloader rejection and remote error text. |
+| `fastboot_flash_partition` — `qualcomm fastboot-flash` | destructive/experimental: `CONFIRM` + `FLASH_<PARTITION>` | `fastboot [--slot=a|b|all] flash <partition> <image>`; reports locked-bootloader rejection. |
+| `fastboot_unlock` — `qualcomm fastboot-unlock` | destructive/experimental: `CONFIRM` + `UNLOCK` | Generic vendor-authorized flow: optional ADB→bootloader reboot, reads `unlocked`/`secure`/`flashing get_unlock_ability`, tries `flashing unlock` then legacy `oem unlock [code]` (120 s device-prompt wait), rechecks `unlocked`, reboots; unlock codes are redacted from logs/results/UI confirmation summary. No code/token generation or bypass. |
+
+`device/fastboot.py` gained `getvar(key)`, `oem`, `flashing`, `erase`, `flash`, `wait_for_device`, `run_ok` and `parse_fastboot_status` (`OKAY`/`FAILED`). `device/adb.py` gained `wait_for_device`. UI `InputDialog` gained `folder`/`file` picker fields, and dialogs were added for every new operation.
+
+### 6.4 Test and hardware status
+
+- `tests/test_qcom_flash.py` (new) + extended `tests/test_qcom_edl.py` + CLI/UI smoke tests cover: recovered program/patch XML, chunking/ZLP/NAK/truncation, log-only XML tolerance, patch application, expression evaluation, discovery/ambiguity/wipe gating, path traversal, sparse expansion/mismatch, overlap, geometry/GPT validation, fake-device full package flash (program + sparse + patch + GPT/plan backup + read-back verify + reset), sector mismatch block, single-partition raw/pad/too-large/token gates, multi-LUN FRP erase, Fastboot wrappers, Fastboot FRP/flash rejection/success, and generic unlock flows including locked Huawei ALE-L21 failure reporting and unlock-code redaction.
+- **Hardware verification is still pending for every EDL write/backup path**; they are marked experimental and require explicit confirmation + typed tokens. The authorized device on hand is a **Huawei P8 Lite ALE-L21 (Kirin 620, locked bootloader)**, which has no Qualcomm 9008/Sahara/Firehose mode and can only exercise Fastboot read-only/dry-run/rejection paths. A Qualcomm device (e.g. P8 Lite **ALE-L04**, Snapdragon 615) with matching signed loader + rawprogram/patch package and WinUSB/libusb driver is required for hardware validation, starting with read-only `edl-info` and `edl_backup_partition`.
+- **Not implemented / out of scope:** SLA/Mi Auth/VIP loader authentication bypass, vendor unlock-code/token generation, QcFire's recovered Xiaomi `data.um3` → `/dev/block/by-name/efisp` via MIUI `miui.mqsas.IMQSNative` unlock path (proprietary blob + device-specific exploit), QcFire `MSVCXR.dll` QLIB/EFS, sideload/exploit FRP flows, Kirin test-point/Factory-mode tools.

@@ -1,105 +1,13 @@
-# SHA-256 integrity pins for local helper binaries TurboFlash invokes or loads.
-# Files are not redistributed; only hashes/sizes are recorded.
-# mode = "block": refuse execution on mismatch unless "Allow unverified helpers" is enabled in Settings.
-# mode = "warn": log a warning on mismatch (platform-tools/libusb can legitimately be updated).
+# External helper integrity pins.
+#
+# TurboFlash 0.2 implements Apple normal-mode (usbmux/lockdown/AFC/diagnostics/
+# installation_proxy/mobileactivation), DFU/recovery USB and SSH tunneling
+# natively, so no local helper binaries are pinned or executed. Runtime-fetched
+# jailbreak/sideload artifacts (PlumeSign, primepwn, EverPwnage, Dopamine,
+# CydiaWebviewModifier) are verified by their own pinned SHA-256/size metadata in
+# src/turboflash/device/apple_jailbreak.py when downloaded.
+#
+# This file remains as a versioned manifest for optional user-supplied helper
+# entries and for backwards-compatible trust tooling.
 
 version = 1
-
-[helpers.irecovery]
-label = "irecovery.exe (libirecovery)"
-root_key = "ramdisk_dir"
-relative = "tools/irecovery/irecovery.exe"
-sha256 = "5e0da541660296bbd519d772cc05abb0b4f2bb38abc66dd5362f219d298a3ab6"
-size = 63507
-version = "1.2.1"
-mode = "block"
-
-[helpers.gaster]
-label = "gaster.exe (checkm8)"
-root_key = "ramdisk_dir"
-relative = "drivers/gaster/win64/gaster.exe"
-sha256 = "69a9bf83b334bbcd0c5bebcc9dbedff5194887160ca1c77fa8772a1aa0a53c37"
-size = 73432
-version = "win64"
-mode = "block"
-
-[helpers.iproxy]
-label = "iproxy.exe"
-root_key = "ramdisk_dir"
-relative = "Library/iproxy.exe"
-sha256 = "675e19bfe804a6e02d4e669027146942ebc158dcd223e1419fa1f3f0e1906f72"
-size = 348865
-version = "bundled"
-mode = "block"
-
-[helpers.set_dfu_driver]
-label = "SetDfuDriver.exe"
-root_key = "ramdisk_dir"
-relative = "tools/SetDfuDriver.exe"
-sha256 = "ec711592466771016763f423d422319f2056aed40ad1ecfed11e56b705f4d8aa"
-size = 3584
-version = "bundled"
-mode = "block"
-
-[helpers.ideviceinfo]
-label = "ideviceinfo.exe"
-root_key = "hacktivator_win"
-relative = "ideviceinfo.exe"
-sha256 = "e96550b23db37e036af5196d639634467cd1fc5efafe467cb137f16df6755676"
-size = 19456
-version = "libimobiledevice"
-mode = "block"
-
-[helpers.idevice_id]
-label = "idevice_id.exe"
-root_key = "hacktivator_win"
-relative = "idevice_id.exe"
-sha256 = "40ffeb86fd7f8636180bda37b9f3c5a17a42e9a3791a65afd0ae872ff952e515"
-size = 13824
-version = "libimobiledevice"
-mode = "block"
-
-[helpers.imobiledevice_dll]
-label = "imobiledevice.dll"
-root_key = "hacktivator_win"
-relative = "imobiledevice.dll"
-sha256 = "7e4a42c84bc1f8fb5cf23a72090baa5e467d89981226ff6877218aff71200b19"
-size = 184320
-version = "libimobiledevice"
-mode = "block"
-
-[helpers.libusb_dll]
-label = "libusb-1.0.dll"
-root_key = "hacktivator_win"
-relative = "libusb-1.0.dll"
-sha256 = "71934c68d8b9f7cee6db0cfe0c5f23e08571b9127dc51dfb07e3ca74200f6ea4"
-size = 166912
-version = "1.0.x"
-mode = "warn"
-
-[helpers.samsung_adb]
-label = "Samsung adb.exe"
-root_key = "ultimate_sams_dir"
-relative = "adb.exe"
-sha256 = "a3887975396c74b6d4bdb49d2030881165e09b4ed89b0c7bbaf4b821d44d4643"
-size = 1542656
-version = "platform-tools"
-mode = "warn"
-
-[helpers.qualcomm_adb]
-label = "Qualcomm adb.exe"
-root_key = "qc_fire_dir"
-relative = "adb.exe"
-sha256 = "d6ffe8c03860f44d36b69e4960ff2d739d9ecc55c65c61ddc73404236e96f4a5"
-size = 5937152
-version = "platform-tools"
-mode = "warn"
-
-[helpers.qualcomm_fastboot]
-label = "Qualcomm fastboot.exe"
-root_key = "qc_fire_dir"
-relative = "fastboot.exe"
-sha256 = "89cd293569093a1606143876a978f2daa19151c27bdfb7d6b7a6235371b8f9b6"
-size = 1630208
-version = "platform-tools"
-mode = "warn"

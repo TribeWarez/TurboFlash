@@ -6,12 +6,12 @@ from turboflash.plugins.apple import ApplePlugin
 from turboflash.plugins.base import Plugin
 from turboflash.plugins.generic_adb import (
     HuaweiPlugin,
-    MediaTekPlugin,
-    UnisocPlugin,
     XiaomiPlugin,
 )
+from turboflash.plugins.mediatek import MediaTekPlugin
 from turboflash.plugins.qualcomm import QualcommPlugin
 from turboflash.plugins.samsung import SamsungPlugin
+from turboflash.plugins.unisoc import UnisocPlugin
 
 CORE_PLUGIN_IDS = ["samsung", "qualcomm", "apple"]
 EXTRA_PLUGIN_IDS = ["mediatek", "unisoc", "xiaomi", "huawei"]

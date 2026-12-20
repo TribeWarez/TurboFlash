@@ -2,9 +2,34 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
+
+AUDIT_LEVELS: tuple[str, ...] = ("INFO", "WARNING", "ERROR", "CRITICAL")
+_LEVEL_ALIASES = {
+    "WARN": "WARNING",
+    "CRIT": "CRITICAL",
+    "DEBUG": "INFO",
+    "NOTICE": "INFO",
+}
+_AUDIT_LEVEL_RE = re.compile(r"\[(INFO|WARNING|WARN|ERROR|CRITICAL|CRIT|DEBUG|NOTICE)\]", re.IGNORECASE)
+
+
+def normalize_audit_level(level: str) -> str:
+    """Map audit level spellings/case to INFO, WARNING, ERROR or CRITICAL."""
+    key = (level or "").strip().upper() or "INFO"
+    key = _LEVEL_ALIASES.get(key, key)
+    return key if key in AUDIT_LEVELS else "INFO"
+
+
+def parse_audit_level(line: str) -> str:
+    """Extract the normalized audit level from a formatted log line, or '' if absent."""
+    match = _AUDIT_LEVEL_RE.search(line or "")
+    if not match:
+        return ""
+    return normalize_audit_level(match.group(1))
 
 
 def default_log_dir() -> Path:

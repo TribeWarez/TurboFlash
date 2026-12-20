@@ -10,7 +10,9 @@ from turboflash.device.qcom_edl import (
     EdlError,
     EdlSession,
     FirehoseClient,
+    FirehoseError,
     FirehoseNak,
+    PyUsbEdlTransport,
     SaharaClient,
     SaharaError,
     build_hello_resp,
@@ -63,10 +65,11 @@ class FakeFirehoseTransport:
 
     def __init__(self, sector_size=512, partitions=(("frp", 100, 8), ("persist", 200, 8)),
                  total_sectors=1024, sahara_loader=None, memory_type="emmc",
-                 raw_without_ack=False):
+                 raw_without_ack=False, lun_partitions=None, fail_program=False,
+                 fail_patch=False):
         self.sector_size = sector_size
         self.total_sectors = total_sectors
-        self.storage = {0: bytearray(total_sectors * sector_size)}
+        self.storage = {}
         self.out = bytearray()
         self.writes = []
         self.erasures = []
@@ -74,7 +77,19 @@ class FakeFirehoseTransport:
         self.closed = False
         self.memory_type = memory_type
         self.raw_without_ack = raw_without_ack
-        self._build_gpt(partitions)
+        self.fail_program = fail_program
+        self.fail_patch = fail_patch
+        self.raw_chunks = []
+        self.zlps = 0
+        self.programs = []
+        self.patches = []
+        self._program = None
+        self.max_packet_size = 512
+        if lun_partitions is None:
+            lun_partitions = {0: partitions}
+        for lun, parts in lun_partitions.items():
+            self.storage[int(lun)] = bytearray(total_sectors * sector_size)
+            self._build_gpt(parts, int(lun))
         self.sahara_loader = sahara_loader
         self.sahara_mode = sahara_loader is not None
         self.sahara_stage = "hello" if self.sahara_mode else "firehose"
@@ -84,9 +99,10 @@ class FakeFirehoseTransport:
             self.out.extend(struct.pack("<12I", 1, 0x30, 2, 1, 0x10000, 0, 0, 0, 0, 0, 0, 0))
         self.configure_calls = []
 
-    def _build_gpt(self, partitions):
-        buf = make_gpt_buffer(self.sector_size, partitions)
-        self.storage[0][:len(buf)] = buf
+    def _build_gpt(self, partitions, lun=0):
+        buf = make_gpt_buffer(self.sector_size, partitions,
+                              total_bytes=self.total_sectors * self.sector_size)
+        self.storage[lun][:len(buf)] = buf
 
     def put(self, start_sector, data, lun=0):
         off = start_sector * self.sector_size
@@ -163,11 +179,61 @@ class FakeFirehoseTransport:
             off = start * ss
             self.storage[lun][off:off + n * ss] = b"\x00" * (n * ss)
             self.out.extend(self._ack())
+        elif tag == "program":
+            ss = int(child.attrib["SECTOR_SIZE_IN_BYTES"])
+            n = int(child.attrib["num_partition_sectors"])
+            lun = int(child.attrib["physical_partition_number"])
+            start = int(child.attrib["start_sector"])
+            self.programs.append((lun, start, n, ss))
+            self._program = {"lun": lun, "start": start, "sectors": n, "ss": ss,
+                             "remaining": n * ss, "buf": bytearray()}
+            self.out.extend(self._ack())
+        elif tag == "patch":
+            ss = int(child.attrib["SECTOR_SIZE_IN_BYTES"])
+            lun = int(child.attrib["physical_partition_number"])
+            start = int(child.attrib["start_sector"])
+            byte_off = int(child.attrib["byte_offset"])
+            size = int(child.attrib["size_in_bytes"])
+            value = child.attrib["value"]
+            self.patches.append((lun, start, byte_off, size, value))
+            if self.fail_patch:
+                self.out.extend(self._nak())
+            else:
+                try:
+                    raw = int(value, 0).to_bytes(size, "little", signed=False)
+                    off = start * ss + byte_off
+                    self.storage[lun][off:off + size] = raw
+                except Exception:
+                    pass
+                self.out.extend(self._ack())
         elif tag == "power":
             self.powered = child.attrib.get("value")
             self.out.extend(self._ack())
         else:
             self.out.extend(self._nak())
+
+    def _handle_program_chunk(self, data):
+        st = self._program
+        if len(data) > st["remaining"]:
+            self._program = None
+            self.out.extend(self._nak())
+            return
+        self.raw_chunks.append(len(data))
+        st["buf"].extend(data)
+        st["remaining"] -= len(data)
+        if st["remaining"] == 0:
+            lun, start, ss = st["lun"], st["start"], st["ss"]
+            off = start * ss
+            end = off + len(st["buf"])
+            if end > len(self.storage[lun]) or self.fail_program:
+                self.out.extend(self._nak())
+            else:
+                self.storage[lun][off:end] = st["buf"]
+                self.out.extend(self._ack())
+            self._program = None
+
+    def write_zlp(self, timeout_ms=1000):
+        self.zlps += 1
 
     def read(self, size, timeout_ms=1000):
         take = min(size, len(self.out))
@@ -180,6 +246,8 @@ class FakeFirehoseTransport:
         self.writes.append(data)
         if self.sahara_stage in ("hello", "loader"):
             self._handle_sahara_write(data)
+        elif self._program is not None:
+            self._handle_program_chunk(data)
         else:
             self._handle_firehose_write(data)
 
@@ -447,3 +515,129 @@ def test_plugin_edl_frp_erase_dry_run_does_not_open_transport():
     res = plugin.run("edl_frp_erase", ctx)
     assert res.ok and "Dry run" in res.message
     assert res.data["erase_token_ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# Transport/protocol hardening
+# ---------------------------------------------------------------------------
+
+def test_firehose_skips_non_xml_prefix_and_buffers_rest():
+    dev = FakeFirehoseTransport()
+    client = FirehoseClient(dev, initial=b"boot log noise\r\n")
+    resp = client.nop()
+    assert resp.ok
+
+
+def test_firehose_take_buffered_and_cancel_and_validation():
+    dev = FakeFirehoseTransport()
+    client = FirehoseClient(dev, initial=b"leftover")
+    assert client.take_buffered() == b"leftover"
+    assert client.take_buffered() == b""
+
+    class PartialXmlTransport:
+        def __init__(self):
+            self.out = bytearray(b"<data><response")
+
+        def read(self, size, timeout_ms=1000):
+            data = bytes(self.out[:size])
+            del self.out[:len(data)]
+            return data
+
+        def write(self, data, timeout_ms=5000):
+            return None
+
+    partial = FirehoseClient(PartialXmlTransport())
+    with pytest.raises(FirehoseError, match="Timed out"):
+        partial._recv_xml(timeout_ms=20)
+    assert partial.take_buffered() == b"<data><response"
+
+    cancelled = FirehoseClient(FakeFirehoseTransport(), cancel=lambda: True)
+    with pytest.raises(FirehoseError, match="Cancelled"):
+        cancelled.power(timeout_ms=50)
+
+    normal = FirehoseClient(FakeFirehoseTransport())
+    with pytest.raises(FirehoseError):
+        normal.read_sectors(0, 0, 1, 0)
+    with pytest.raises(FirehoseError):
+        normal.read_sectors(-1, 0, 1, 512)
+    with pytest.raises(FirehoseError):
+        normal.erase_sectors(0, 0, 1, 0)
+    with pytest.raises(FirehoseError):
+        normal.program_sectors(0, 0, 1, 0, b"x")
+
+
+def test_edl_session_read_error_wrap_and_cancel():
+    class BadReadTransport:
+        def open(self):
+            return None
+
+        def read(self, size, timeout_ms=1000):
+            raise ValueError("usb boom")
+
+        def write(self, data, timeout_ms=5000):
+            return None
+
+        def reopen(self, timeout=12.0):
+            return None
+
+        def close(self):
+            return None
+
+    with pytest.raises(EdlError, match="initial EDL greeting"):
+        EdlSession(BadReadTransport()).open()
+
+    class SilentTransport(BadReadTransport):
+        def read(self, size, timeout_ms=1000):
+            return b""
+
+    session = EdlSession(SilentTransport(), cancel=lambda: True)
+    with pytest.raises(EdlError, match="Cancelled"):
+        session._wait_firehose_ready(timeout=1.0)
+
+
+def test_pyusb_edl_transport_claim_failure_cleanup_and_timeout(monkeypatch):
+    class FakeDev:
+        serial_number = "EDL123"
+
+        def set_configuration(self):
+            return None
+
+        def get_active_configuration(self):
+            return {(0, 0): object()}
+
+    class FakeUtil:
+        @staticmethod
+        def claim_interface(dev, iface):
+            raise RuntimeError("interface busy")
+
+        @staticmethod
+        def release_interface(dev, iface):
+            return None
+
+        @staticmethod
+        def dispose_resources(dev):
+            return None
+
+    class FakeCore:
+        @staticmethod
+        def find(**kwargs):
+            return [FakeDev()]
+
+    class FakeUsb:
+        util = FakeUtil
+        core = FakeCore
+
+    transport = PyUsbEdlTransport()
+    monkeypatch.setattr(transport, "_prepare_usb", lambda: FakeUsb())
+    with pytest.raises(EdlError, match="Could not claim"):
+        transport.open()
+    assert transport._device is None and transport._ep_in is None and transport._claimed is False
+
+    class TimeoutEp:
+        def read(self, size, timeout=None):
+            exc = OSError("wrapped timeout")
+            exc.errno = 110
+            raise exc
+
+    transport._ep_in = TimeoutEp()
+    assert transport.read(16, timeout_ms=10) == b""

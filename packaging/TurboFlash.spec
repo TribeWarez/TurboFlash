@@ -10,10 +10,20 @@ datas = [
     (str(ROOT / "manifests" / "tool_hashes.toml"), "manifests"),
     (str(ROOT / "assets" / "turboflash.png"), "assets"),
     (str(ROOT / "assets" / "turboflash.ico"), "assets"),
+    (str(ROOT / "assets" / "icon_purple.webp"), "assets"),
+    (str(ROOT / "assets" / "brands"), "assets/brands"),
+    (str(ROOT / "assets" / "apple_bypass"), "assets/apple_bypass"),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
+    # PyUSB's PyInstaller hook bundles libusb-1.0.dll into the stack; include
+    # the LGPL-2.1 license text alongside the notice.
+    (str(ROOT / "packaging" / "libusb-1.0.COPYING"), "licenses"),
 ]
 
+# PyInstaller's contrib usb hook collects libusb-1.0.dll found on the build
+# machine and pyi_rth_usb makes the frozen app load that bundled copy. This is
+# intentional for the portable one-folder build; source runs load the locally
+# configured copy via Settings.usb_dll_dirs().
 a = Analysis(
     [str(ROOT / "src" / "turboflash" / "__main__.py")],
     pathex=[str(ROOT / "src")],

@@ -16,10 +16,12 @@ import struct
 import time
 import uuid
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
+
+from turboflash.device.usb_common import is_usb_timeout
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -49,6 +51,20 @@ LOADER_PATTERNS = [
 ]
 
 XML_HEADER = '<?xml version="1.0" encoding="UTF-8" ?>'
+
+AUTH_HINTS = (
+    "only nop and sig", "validation is enabled", "auth enabled", "authentication",
+    "mi auth", "vip/auth", "failed to authenticate", "signed loader required",
+    "signed firehose", "loader auth", "not authorized", "unauthorized loader",
+    "authentication required", "secure boot", "signature verification failed",
+)
+
+
+def xml_escape_attr(value: Any) -> str:
+    """Escape a value for use inside a double-quoted XML attribute."""
+    text = str(value)
+    return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&apos;"))
 
 
 class EdlError(RuntimeError):
@@ -84,7 +100,7 @@ class PyUsbEdlTransport:
     """USB bulk transport for Qualcomm EDL devices (VID 05C6, PID 9008).
 
     Requires the `pyusb` package and a libusb-1.0.dll accessible to the process
-    (for example the one in G:\\Hacktivator\\win-x64 or the QcFire Drivers folder)
+    (for example a locally installed libusb DLL folder or a vendor driver folder)
     plus a WinUSB/libusb-compatible driver bound to the EDL interface.
     """
 
@@ -101,6 +117,7 @@ class PyUsbEdlTransport:
         self._ep_in = None
         self._ep_out = None
         self._claimed = False
+        self.max_packet_size = 512
 
     def _prepare_usb(self):
         for d in self.dll_dirs:
@@ -141,32 +158,46 @@ class PyUsbEdlTransport:
 
     def _open(self) -> None:
         usb = self._prepare_usb()
-        dev = self._find_device(usb)
-        self._device = dev
         try:
-            dev.set_configuration()
+            dev = self._find_device(usb)
+            self._device = dev
+            try:
+                dev.set_configuration()
+            except Exception:
+                pass
+            try:
+                cfg = dev.get_active_configuration()
+                intf = cfg[(self.interface, 0)]
+            except Exception as exc:
+                raise EdlError(
+                    f"Could not read EDL configuration/interface {self.interface}: {exc}") from exc
+            try:
+                usb.util.claim_interface(dev, self.interface)
+                self._claimed = True
+            except Exception as exc:
+                raise EdlError(
+                    f"Could not claim EDL USB interface {self.interface} "
+                    f"(is another program using the device?): {exc}") from exc
+            ep_in = None
+            ep_out = None
+            for ep in intf:
+                if (ep.bmAttributes & 0x03) != 2:  # bulk
+                    continue
+                if ep.bEndpointAddress & 0x80:
+                    ep_in = ep if ep_in is None else ep_in
+                else:
+                    ep_out = ep if ep_out is None else ep_out
+            if ep_in is None or ep_out is None:
+                raise EdlError("EDL device has no bulk IN/OUT endpoints in the selected interface.")
+            try:
+                self.max_packet_size = int(getattr(ep_out, "wMaxPacketSize", 512) or 512)
+            except (TypeError, ValueError):
+                self.max_packet_size = 512
+            self._ep_in = ep_in
+            self._ep_out = ep_out
         except Exception:
-            pass
-        cfg = dev.get_active_configuration()
-        intf = cfg[(self.interface, 0)]
-        try:
-            usb.util.claim_interface(dev, self.interface)
-            self._claimed = True
-        except Exception:
-            pass
-        ep_in = None
-        ep_out = None
-        for ep in intf:
-            if (ep.bmAttributes & 0x03) != 2:  # bulk
-                continue
-            if ep.bEndpointAddress & 0x80:
-                ep_in = ep if ep_in is None else ep_in
-            else:
-                ep_out = ep if ep_out is None else ep_out
-        if ep_in is None or ep_out is None:
-            raise EdlError("EDL device has no bulk IN/OUT endpoints in the selected interface.")
-        self._ep_in = ep_in
-        self._ep_out = ep_out
+            self._dispose()
+            raise
 
     def open(self) -> None:
         if self._ep_in is None:
@@ -182,8 +213,7 @@ class PyUsbEdlTransport:
             data = ep_in.read(size, timeout=max(1, int(timeout_ms)))
             return bytes(data)
         except Exception as exc:
-            name = type(exc).__name__
-            if "Timeout" in name:
+            if is_usb_timeout(exc):
                 return b""
             raise EdlError(f"USB bulk read failed: {exc}") from exc
 
@@ -208,6 +238,18 @@ class PyUsbEdlTransport:
             raise
         except Exception as exc:
             raise EdlError(f"USB bulk write failed: {exc}") from exc
+
+    def write_zlp(self, timeout_ms: int = 1000) -> None:
+        """Send a zero-length USB packet (used when ZlpAwareHost is enabled)."""
+        if self._ep_out is None:
+            self._open()
+        ep = self._ep_out
+        if ep is None:
+            raise EdlError("EDL device has no bulk OUT endpoint for zero-length packet.")
+        try:
+            ep.write(b"", timeout=max(1, int(timeout_ms)))
+        except Exception as exc:
+            raise EdlError(f"USB zero-length packet write failed: {exc}") from exc
 
     def _dispose(self) -> None:
         try:
@@ -508,6 +550,35 @@ def xml_power(value: str = "reset") -> str:
     return xml_doc(f'<power value="{value}" />')
 
 
+def xml_program(lun: int, start_sector: int | str, sectors: int, sector_size: int,
+                filename: str = "", slot: int | None = None) -> str:
+    # Base template recovered from unpacked QcFire.exe (VA 0x9d0ffc); filename/slot
+    # are optional Firehose attributes (filename is for device-side logging only).
+    attrs = [
+        f'SECTOR_SIZE_IN_BYTES="{int(sector_size)}"',
+        f'num_partition_sectors="{int(sectors)}"',
+        f'start_sector="{xml_escape_attr(start_sector)}"',
+        f'physical_partition_number="{int(lun)}"',
+    ]
+    if filename:
+        attrs.append(f'filename="{xml_escape_attr(Path(str(filename)).name)}"')
+    if slot is not None:
+        attrs.append(f'slot="{int(slot)}"')
+    return xml_doc("<program " + " ".join(attrs) + " />")
+
+
+def xml_patch(lun: int, start_sector: int | str, byte_offset: int | str,
+              size_in_bytes: int | str, value: int | str, sector_size: int,
+              filename: str = "DISK", what: str = "") -> str:
+    # Template recovered from unpacked QcFire.exe (VA 0x9cc2d0 / 0x9d1308).
+    return xml_doc(
+        f'<patch SECTOR_SIZE_IN_BYTES="{int(sector_size)}" byte_offset="{xml_escape_attr(byte_offset)}" '
+        f'filename="{xml_escape_attr(filename)}" physical_partition_number="{int(lun)}" '
+        f'size_in_bytes="{xml_escape_attr(size_in_bytes)}" start_sector="{xml_escape_attr(start_sector)}" '
+        f'value="{xml_escape_attr(value)}" what="{xml_escape_attr(what)}"/>'
+    )
+
+
 class FirehoseClient:
     def __init__(self, transport: EdlTransport, log: Callable[[str], None] | None = None,
                  progress: Callable[[int, str], None] | None = None,
@@ -517,12 +588,22 @@ class FirehoseClient:
         self.progress = progress or (lambda _p, _m: None)
         self.cancel = cancel or (lambda: False)
         self._buf = bytearray(initial or b"")
+        self.max_payload: int | None = None
+        self.zlp_aware = False
+        try:
+            self.max_packet_size = int(getattr(transport, "max_packet_size", 512) or 512)
+        except (TypeError, ValueError):
+            self.max_packet_size = 512
 
     # ------------------------------------------------------------- low level
     def _take_buffered(self) -> bytes:
         data = bytes(self._buf)
         self._buf.clear()
         return data
+
+    def take_buffered(self) -> bytes:
+        """Return and clear any unread bytes buffered from earlier reads."""
+        return self._take_buffered()
 
     def _recv_xml(self, timeout_ms: int = 5000, allow_binary: bool = False
                   ) -> tuple[FirehoseResponse | None, bytes]:
@@ -535,7 +616,14 @@ class FirehoseClient:
                 if stripped and not stripped.startswith(b"<"):
                     if allow_binary:
                         return None, bytes(data)
-                    # Drop non-XML prefix and keep scanning for a '<'.
+                    # Drop leading non-XML noise (e.g. boot messages) and keep
+                    # scanning for the '<' that starts the response document.
+                    idx = data.find(b"<")
+                    if idx > 0:
+                        del data[:idx]
+                    elif idx < 0 and len(data) > 4096:
+                        # Bound memory while preserving a small timeout snippet.
+                        del data[:-200]
             end = data.find(b"</data>")
             if end >= 0:
                 xml_bytes = bytes(data[:end + len(b"</data>")])
@@ -550,6 +638,10 @@ class FirehoseClient:
             if remaining_ms <= 0:
                 if allow_binary and data:
                     return None, bytes(data)
+                # Preserve an incomplete response across retry attempts instead
+                # of dropping bytes that may be the start of the XML greeting.
+                if data:
+                    self._buf[:0] = bytes(data)
                 snippet = bytes(data[:200]).decode("utf-8", errors="replace")
                 raise FirehoseError(f"Timed out waiting for Firehose XML response (got {len(data)} bytes: {snippet!r}).")
             if self._buf:
@@ -559,14 +651,62 @@ class FirehoseClient:
             if chunk:
                 data.extend(chunk)
 
+    def _recv_response(self, timeout_ms: int = 5000) -> FirehoseResponse:
+        """Read XML documents until one carries an ACK/NAK response.
+
+        Some loaders send log-only <data> documents before/after the real response;
+        those are accumulated rather than treated as unparseable responses.
+        """
+        deadline = time.monotonic() + timeout_ms / 1000.0
+        logs: list[str] = []
+        raw_parts: list[str] = []
+        while True:
+            remaining_ms = int((deadline - time.monotonic()) * 1000)
+            if remaining_ms <= 0:
+                snippet = "\n".join(raw_parts)[:300]
+                if snippet:
+                    raise FirehoseError(f"Unparseable or incomplete Firehose response: {snippet!r}")
+                raise FirehoseError("Timed out waiting for a Firehose ACK/NAK response.")
+            resp, binary_prefix = self._recv_xml(timeout_ms=remaining_ms, allow_binary=False)
+            if binary_prefix:
+                self._buf.extend(binary_prefix)
+            if resp is None:
+                raise FirehoseError("No Firehose response received.")
+            raw_parts.append(resp.raw)
+            if any(str(line).startswith("XML parse error") for line in resp.logs):
+                raise FirehoseError(f"Malformed Firehose XML response: {resp.raw[:300]!r}")
+            logs.extend(resp.logs)
+            if resp.response:
+                resp.logs = logs
+                if not resp.raw:
+                    resp.raw = "\n".join(raw_parts)
+                return resp
+            if time.monotonic() >= deadline:
+                snippet = "\n".join(raw_parts)[:300]
+                if snippet:
+                    raise FirehoseError(f"Unparseable or incomplete Firehose response: {snippet!r}")
+                raise FirehoseError("Timed out waiting for a Firehose ACK/NAK response.")
+
+    def _recv_read_response(self, timeout_ms: int = 8000) -> tuple[FirehoseResponse | None, bytes]:
+        """Wait for the ACK/NAK preceding a <read> raw stream (tolerating log-only docs)."""
+        deadline = time.monotonic() + timeout_ms / 1000.0
+        logs: list[str] = []
+        while True:
+            remaining_ms = max(50, int((deadline - time.monotonic()) * 1000))
+            resp, binary_prefix = self._recv_xml(timeout_ms=remaining_ms, allow_binary=True)
+            if resp is None:
+                return None, binary_prefix
+            logs.extend(resp.logs)
+            if resp.response:
+                resp.logs = logs
+                return resp, binary_prefix
+            if time.monotonic() >= deadline:
+                raise FirehoseError(f"Unparseable or incomplete Firehose read response: {resp.raw[:300]!r}")
+
     def _send_command(self, xml: str, timeout_ms: int = 5000, allow_nak: bool = False) -> FirehoseResponse:
         payload = xml.encode("utf-8") if isinstance(xml, str) else bytes(xml)
         self.transport.write(payload)
-        resp, binary_prefix = self._recv_xml(timeout_ms=timeout_ms, allow_binary=False)
-        if binary_prefix:
-            self._buf.extend(binary_prefix)
-        if resp is None:
-            raise FirehoseError("No Firehose response received.")
+        resp = self._recv_response(timeout_ms=timeout_ms)
         if resp.logs:
             for line in resp.logs[-4:]:
                 self.log(f"firehose log: {line}")
@@ -615,7 +755,9 @@ class FirehoseClient:
             if resp is None:
                 return FirehoseResponse(raw="", response="ACK", logs=["no XML response (device resetting)"])
             return resp
-        except FirehoseError:
+        except FirehoseError as exc:
+            if "Cancelled" in str(exc):
+                raise
             return FirehoseResponse(raw="", response="ACK", logs=["no XML response (device resetting)"])
 
     def read_sectors(self, lun: int, start_sector: int, sectors: int, sector_size: int,
@@ -623,6 +765,10 @@ class FirehoseClient:
                      chunk_bytes: int | None = None) -> bytes:
         if sectors <= 0:
             return b""
+        if sector_size <= 0:
+            raise FirehoseError(f"Sector size must be positive (got {sector_size}).")
+        if int(lun) < 0 or int(start_sector) < 0:
+            raise FirehoseError(f"Invalid read range: lun={lun}, start_sector={start_sector}.")
         total = sectors * sector_size
         chunk_bytes = int(chunk_bytes or (4 * 1024 * 1024))
         chunk_bytes = max(sector_size, (chunk_bytes // sector_size) * sector_size)
@@ -636,7 +782,7 @@ class FirehoseClient:
             this_start = start_sector + done // sector_size
             xml = xml_read(lun, this_start, this_sectors, sector_size)
             self.transport.write(xml.encode("utf-8"))
-            resp, binary_prefix = self._recv_xml(timeout_ms=8000, allow_binary=True)
+            resp, binary_prefix = self._recv_read_response(timeout_ms=8000)
             if resp is not None:
                 for line in resp.logs[-3:]:
                     self.log(f"firehose log: {line}")
@@ -658,7 +804,99 @@ class FirehoseClient:
                       timeout_ms: int = 15000) -> FirehoseResponse:
         if sectors <= 0:
             raise FirehoseError("Number of sectors to erase must be positive.")
+        if int(sector_size) <= 0:
+            raise FirehoseError(f"Sector size must be positive (got {sector_size}).")
         return self._send_command(xml_erase(lun, start_sector, sectors, sector_size), timeout_ms=timeout_ms)
+
+    @staticmethod
+    def _read_source_chunk(source: Any, n: int) -> bytes:
+        if hasattr(source, "read"):
+            data = source.read(n)
+        elif callable(source):
+            data = source(n)
+        else:
+            raise FirehoseError("Unsupported Firehose program source (expected bytes, file-like, or callable).")
+        if isinstance(data, str):
+            raise FirehoseError("Firehose program source returned text instead of bytes.")
+        return bytes(data or b"")
+
+    def program_sectors(self, lun: int, start_sector: int | str, sectors: int, sector_size: int,
+                        source: Any, filename: str = "",
+                        progress: Callable[[int, int], None] | None = None,
+                        chunk_bytes: int | None = None,
+                        timeout_ms: int = 120000, setup_timeout_ms: int = 10000,
+                        zlp: bool | None = None, slot: int | None = None) -> FirehoseResponse:
+        """Write binary data to storage using the Firehose <program> protocol.
+
+        `source` may be bytes-like, a binary file-like object with read(n), or a
+        callable taking n and returning bytes. It must supply at least
+        sectors * sector_size bytes.
+        """
+        if sectors <= 0:
+            raise FirehoseError("Number of sectors to program must be positive.")
+        if int(sector_size) <= 0:
+            raise FirehoseError(f"Sector size must be positive (got {sector_size}).")
+        if int(lun) < 0:
+            raise FirehoseError(f"Invalid LUN: {lun}.")
+        total = int(sectors) * int(sector_size)
+        max_chunk = int(chunk_bytes or self.max_payload or (1024 * 1024))
+        max_chunk = max(int(sector_size), (max_chunk // int(sector_size)) * int(sector_size))
+        data_bytes: memoryview | None = None
+        if isinstance(source, (bytes, bytearray, memoryview)):
+            data_bytes = memoryview(source)
+            if len(data_bytes) < total:
+                raise FirehoseError(
+                    f"Program source has {len(data_bytes)} bytes, need {total} bytes "
+                    f"({sectors} sectors x {sector_size}).")
+        xml = xml_program(lun, start_sector, sectors, sector_size, filename=filename, slot=slot)
+        setup = self._send_command(xml, timeout_ms=setup_timeout_ms)
+        if not setup.ok:
+            raise FirehoseNak(setup)
+        zlp_enabled = self.zlp_aware if zlp is None else bool(zlp)
+        zlp_fn = getattr(self.transport, "write_zlp", None)
+        done = 0
+        while done < total:
+            if self.cancel():
+                raise FirehoseError("Cancelled during Firehose program.")
+            n = min(max_chunk, total - done)
+            if data_bytes is not None:
+                chunk = bytes(data_bytes[done:done + n])
+            else:
+                buf = bytearray()
+                while len(buf) < n:
+                    part = self._read_source_chunk(source, n - len(buf))
+                    if not part:
+                        raise FirehoseError(
+                            f"Program source ended early at {done + len(buf)}/{total} bytes.")
+                    buf.extend(part)
+                chunk = bytes(buf[:n])
+            self.transport.write(chunk, timeout_ms=max(5000, int(len(chunk) / 256) + 5000))
+            if zlp_enabled and callable(zlp_fn) and (len(chunk) % max(1, self.max_packet_size) == 0):
+                zlp_fn()
+            done += n
+            if progress:
+                progress(done, total)
+            self.progress(min(99, int(done * 100 / max(total, 1))), f"Writing {done}/{total} bytes")
+        final = self._recv_response(timeout_ms=timeout_ms)
+        for line in final.logs[-4:]:
+            self.log(f"firehose log: {line}")
+        if not final.response:
+            raise FirehoseError(f"Unparseable Firehose program response: {final.raw[:300]!r}")
+        if final.response.upper() == "NAK":
+            raise FirehoseNak(final)
+        self.progress(100, f"Wrote {total} bytes")
+        return final
+
+    def patch(self, lun: int, start_sector: int | str, byte_offset: int | str,
+              size_in_bytes: int | str, value: int | str, sector_size: int,
+              filename: str = "DISK", what: str = "", timeout_ms: int = 10000) -> FirehoseResponse:
+        if int(lun) < 0:
+            raise FirehoseError(f"Invalid LUN: {lun}.")
+        if int(sector_size) <= 0:
+            raise FirehoseError(f"Sector size must be positive (got {sector_size}).")
+        xml = xml_patch(lun, start_sector, byte_offset, size_in_bytes, value,
+                        sector_size, filename=filename, what=what)
+        return self._send_command(xml, timeout_ms=timeout_ms)
 
 
 # ---------------------------------------------------------------------------
@@ -684,6 +922,41 @@ def guid_str(raw: bytes) -> str:
         return str(uuid.UUID(bytes_le=raw))
     except Exception:
         return raw.hex()
+
+
+@dataclass
+class DiskGeometry:
+    lun: int
+    sector_size: int
+    total_sectors: int
+    first_usable_lba: int = 0
+    last_usable_lba: int = 0
+    alternate_lba: int = 0
+    disk_guid: str = ""
+
+
+def parse_gpt_geometry(data: bytes, sector_size: int, lun: int = 0) -> DiskGeometry:
+    """Extract disk geometry from the GPT header (accepts LBA0 or LBA1 buffers)."""
+    if sector_size not in (512, 4096):
+        raise EdlError(f"Unsupported sector size: {sector_size}")
+    if len(data) < sector_size * 2:
+        raise EdlError("GPT geometry data too short.")
+    if data[0:8] == b"EFI PART":
+        hdr_off = 0
+    else:
+        hdr_off = sector_size
+        if len(data) < hdr_off + 92 or data[hdr_off:hdr_off + 8] != b"EFI PART":
+            raise EdlError("GPT header signature 'EFI PART' not found.")
+    alternate = struct.unpack_from("<Q", data, hdr_off + 32)[0]
+    first_usable, last_usable = struct.unpack_from("<QQ", data, hdr_off + 40)
+    total = int(alternate) + 1
+    if total <= 0:
+        raise EdlError(f"Invalid GPT alternate LBA: {alternate}")
+    return DiskGeometry(
+        lun=lun, sector_size=sector_size, total_sectors=total,
+        first_usable_lba=int(first_usable), last_usable_lba=int(last_usable),
+        alternate_lba=int(alternate), disk_guid=guid_str(data[hdr_off + 56:hdr_off + 72]),
+    )
 
 
 def parse_gpt(data: bytes, sector_size: int, lun: int = 0) -> list[GptPartition]:
@@ -753,11 +1026,13 @@ class EdlSession:
     def _wait_firehose_ready(self, timeout: float = 15.0, initial: bytes = b"") -> FirehoseClient:
         deadline = time.monotonic() + timeout
         last_exc: Exception | None = None
-        first = True
+        pending = bytes(initial or b"")
         while time.monotonic() < deadline:
+            if self.cancel():
+                raise EdlError("Cancelled while waiting for Firehose.")
             fh = FirehoseClient(self.transport, self.log, self.progress, self.cancel,
-                                initial=initial if first else b"")
-            first = False
+                                initial=pending)
+            pending = b""
             try:
                 resp = fh.nop(timeout_ms=1500)
                 if resp.ok:
@@ -765,6 +1040,12 @@ class EdlSession:
                 last_exc = FirehoseError(resp.describe())
             except Exception as exc:
                 last_exc = exc
+                # Keep any bytes read after a partial response so a delayed
+                # XML greeting/log from the loader is not lost on retry.
+                try:
+                    pending = fh.take_buffered()
+                except Exception:
+                    pending = b""
                 # The nop may have been sent before the loader was ready; retry.
             time.sleep(0.4)
         raise EdlError(f"Firehose did not respond to NOP within {timeout:.0f}s: {last_exc}")
@@ -779,7 +1060,12 @@ class EdlSession:
             raise
         except Exception as exc:
             raise EdlError(f"Could not open EDL transport: {exc}") from exc
-        first = self.transport.read(0x30, timeout_ms=first_timeout_ms)
+        try:
+            first = self.transport.read(0x30, timeout_ms=first_timeout_ms)
+        except EdlError:
+            raise
+        except Exception as exc:
+            raise EdlError(f"Could not read initial EDL greeting: {exc}") from exc
         if first and first[0:1] == b"<":
             self.firehose = self._wait_firehose_ready(timeout=min(ready_timeout, 5.0), initial=first)
             self.log("Device already in Firehose mode (XML greeting received).")
@@ -838,18 +1124,38 @@ class EdlSession:
                         self.sector_size = int(sector_size)
                     else:
                         self.sector_size = 4096 if ("ufs" in mem_low or cand == "ufs") else 512
-                    mp = resp.attrs.get("MaxPayloadSizeToTargetInBytes") or resp.attrs.get("maxpayloadsizetotargetinbytes")
-                    try:
-                        self.max_payload = int(mp) if mp else (max_payload or 1024 * 1024)
-                    except (TypeError, ValueError):
+                    payload_candidates: list[int] = []
+                    for key, val in resp.attrs.items():
+                        if key.lower() in ("maxpayloadsizetotargetinbytes",
+                                            "maxpayloadsizetotargetinbytessupported",
+                                            "maxpayloadsizefromtargetinbytes"):
+                            try:
+                                n = int(val)
+                                if n > 0:
+                                    payload_candidates.append(n)
+                            except (TypeError, ValueError):
+                                pass
+                    if payload_candidates:
+                        self.max_payload = min(payload_candidates)
+                    else:
                         self.max_payload = max_payload or 1024 * 1024
+                    # Clamp to sane bounds; never negotiate more than 16 MiB per chunk.
+                    self.max_payload = max(self.sector_size, min(self.max_payload, 16 * 1024 * 1024))
+                    self.firehose.max_payload = self.max_payload
+                    self.firehose.zlp_aware = str(resp.attrs.get("ZlpAwareHost", "1")).lower() not in ("0", "false")
                     self.log(f"Firehose configured: memory={self.memory_name}, sector_size={self.sector_size}, "
                              f"max_payload={self.max_payload}")
                     return resp
                 errors.append(f"{cand}: {resp.describe()}")
             except Exception as exc:
                 errors.append(f"{cand}: {exc}")
-        raise EdlError("Firehose configure failed for both eMMC and UFS: " + " | ".join(errors))
+        joined = " | ".join(errors)
+        low = joined.lower()
+        if any(hint in low for hint in AUTH_HINTS):
+            raise EdlError("Firehose loader is authentication-restricted (SLA/VIP/Mi Auth). "
+                           "Use an appropriately signed/authorized loader for this device; "
+                           "TurboFlash does not bypass loader authentication. Details: " + joined)
+        raise EdlError("Firehose configure failed for both eMMC and UFS: " + joined)
 
     def getvar(self, name: str) -> FirehoseResponse:
         if self.firehose is None:
@@ -869,11 +1175,58 @@ class EdlSession:
             raise EdlError("EDL session is not open.")
         return self.firehose.erase_sectors(lun, start_sector, sectors, self.sector_size)
 
+    def program_sectors(self, lun: int, start_sector: int | str, sectors: int, source: Any,
+                        filename: str = "",
+                        progress: Callable[[int, int], None] | None = None,
+                        slot: int | None = None) -> FirehoseResponse:
+        if self.firehose is None:
+            raise EdlError("EDL session is not open.")
+        if sectors <= 0:
+            raise EdlError("Number of sectors to program must be positive.")
+        max_chunk = max(self.sector_size,
+                        (min(self.max_payload, 16 * 1024 * 1024) // self.sector_size) * self.sector_size)
+        return self.firehose.program_sectors(
+            lun, start_sector, sectors, self.sector_size, source, filename=filename,
+            progress=progress, chunk_bytes=max_chunk, slot=slot)
+
+    def patch(self, lun: int, start_sector: int | str, byte_offset: int | str,
+              size_in_bytes: int | str, value: int | str, filename: str = "DISK",
+              what: str = "") -> FirehoseResponse:
+        if self.firehose is None:
+            raise EdlError("EDL session is not open.")
+        return self.firehose.patch(lun, start_sector, byte_offset, size_in_bytes, value,
+                                   self.sector_size, filename=filename, what=what)
+
     def read_gpt(self, lun: int = 0) -> list[GptPartition]:
         want = 0x8000
         sectors = (want + self.sector_size - 1) // self.sector_size
         data = self.read_sectors(lun, 0, sectors)
         return parse_gpt(data, self.sector_size, lun)
+
+    def read_geometry(self, lun: int = 0) -> DiskGeometry:
+        sectors = max(2, (2 * self.sector_size + self.sector_size - 1) // self.sector_size)
+        data = self.read_sectors(lun, 0, sectors)
+        return parse_gpt_geometry(data, self.sector_size, lun)
+
+    def scan_partitions(self, luns: Iterable[int] | None = None) -> dict[int, list[GptPartition]]:
+        """Read GPTs from the given LUNs (default 0..5), skipping unreadable LUNs."""
+        out: dict[int, list[GptPartition]] = {}
+        for lun in (list(range(6)) if luns is None else list(luns)):
+            try:
+                out[int(lun)] = self.read_gpt(int(lun))
+            except Exception as exc:
+                self.log(f"GPT LUN{lun} not readable: {exc}")
+        return out
+
+    def find_partition(self, name: str, luns: Iterable[int] | None = None) -> GptPartition | None:
+        want = (name or "").strip().lower()
+        if not want:
+            return None
+        for parts in self.scan_partitions(luns).values():
+            for part in parts:
+                if part.name.lower() == want:
+                    return part
+        return None
 
     def power(self, value: str = "reset") -> FirehoseResponse:
         if self.firehose is None:

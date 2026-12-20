@@ -21,19 +21,14 @@ def default_user_config_path() -> Path:
 
 DEFAULTS: dict[str, dict[str, Any]] = {
     "paths": {
-        "umt_online": r"C:\UMTOnline",
-        "ultimate_sams_dir": r"C:\UMTOnline\UltimateSams",
-        "qc_fire_dir": r"C:\UMTOnline\QcFire",
-        "hacktivator_dir": r"G:\Hacktivator",
-        "hacktivator_win": r"G:\Hacktivator\win-x64",
-        "ramdisk_dir": r"C:\UMT\iphone_ramdisk_module",
-        "samsung_adb": r"C:\UMTOnline\UltimateSams\adb.exe",
-        "qualcomm_adb": r"C:\UMTOnline\QcFire\adb.exe",
-        "qualcomm_fastboot": r"C:\UMTOnline\QcFire\fastboot.exe",
-        "ultimate_mtk_dir": r"C:\UMTOnline\UltimateMTK2",
-        "ultimate_hst_dir": r"C:\UMTOnline\UltimateHST",
-        "unisoc_module_dir": r"C:\UMT\unisoc_module",
-        "unisoc_team_dir": r"C:\UmtTeam\unisoc_module",
+        # Optional user-supplied Apple ramdisk image set (<ProductType>/*.img4).
+        # Apple firmware/ramdisk images are not bundled or downloaded by TurboFlash.
+        "apple_ramdisk_dir": str(default_user_config_path().parent / "ramdisks"),
+        # Optional alternate folder containing <ProductType>/<BuildVersion>/patched.plist
+        # files (blank = bundled MIT hacktiv8 corpus under assets/apple_bypass).
+        "patched_plist_dir": "",
+        # Runtime-downloaded jailbreak/sideload tools (PlumeSign, primepwn, EverPwnage cache).
+        "apple_tools_dir": str(default_user_config_path().parent / "apple_tools"),
     },
     "bootra1n": {
         "iso": r"D:\Bootable ISO's\bootra1n-x86_64-0.10.1-20200408.iso",
@@ -48,6 +43,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "dry_run_default": False,
         "confirm_close_running": True,
         "allow_unverified_helpers": False,
+        # Appearance
+        "theme": "matrix",
         # Samsung
         "samsung_default_port": "",
         "samsung_at_wait_ms": 1500,
@@ -57,11 +54,23 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "edl_backup_dir": "",
         "edl_verify": True,
         "edl_reset_after_erase": False,
-        "edl_dll_dir": r"G:\Hacktivator\win-x64",
+        "edl_dll_dir": "",
+        # MediaTek BROM/PreLoader/DA scaffold
+        "mtk_da_path": "",
+        "mtk_da_addr": "",
+        "mtk_backup_dir": "",
+        "mtk_dll_dir": "",
+        # Unisoc download-mode transport scaffold
+        "sprd_dll_dir": "",
         # Apple
         "apple_ssh_port": 2222,
         "apple_wait_dfu": 180,
         "apple_boot_timeout": 150,
+        # Apple activation-lock / iCloud bypass
+        "apple_activation_server": "http://127.0.0.1:18080/",
+        "apple_reboot_wait": 90,
+        "apple_ic_info_file": "",
+        "apple_ic_info_port": 18080,
     },
 }
 
@@ -99,52 +108,49 @@ class Settings:
 
     # ------------------------------------------------------------- paths
     @property
-    def ultimate_sams_dir(self) -> str:
-        return self.paths.get("ultimate_sams_dir", DEFAULTS["paths"]["ultimate_sams_dir"])
+    def apple_ramdisk_dir(self) -> str:
+        raw = str(self.paths.get("apple_ramdisk_dir", "") or "").strip()
+        return raw or str(default_user_config_path().parent / "ramdisks")
 
     @property
-    def qc_fire_dir(self) -> str:
-        return self.paths.get("qc_fire_dir", DEFAULTS["paths"]["qc_fire_dir"])
+    def patched_plist_dir(self) -> str:
+        return str(self.paths.get("patched_plist_dir", DEFAULTS["paths"]["patched_plist_dir"]) or "")
 
     @property
-    def hacktivator_dir(self) -> str:
-        return self.paths.get("hacktivator_dir", DEFAULTS["paths"]["hacktivator_dir"])
+    def apple_tools_dir(self) -> str:
+        raw = str(self.paths.get("apple_tools_dir", "") or "").strip()
+        return raw or str(default_user_config_path().parent / "apple_tools")
 
     @property
-    def hacktivator_win(self) -> str:
-        return self.paths.get("hacktivator_win", DEFAULTS["paths"]["hacktivator_win"])
+    def apple_plumesign_path(self) -> str | None:
+        root = Path(self.apple_tools_dir)
+        for name in ("plumesign.exe", "plumesign-windows-x86_64.exe"):
+            p = root / name
+            if p.is_file():
+                return str(p)
+        return None
 
     @property
-    def ramdisk_dir(self) -> str:
-        return self.paths.get("ramdisk_dir", DEFAULTS["paths"]["ramdisk_dir"])
+    def apple_primepwn_path(self) -> str | None:
+        root = Path(self.apple_tools_dir)
+        for rel in (Path("primepwn") / "primepwn.exe", Path("primepwn.exe")):
+            p = root / rel
+            if p.is_file():
+                return str(p)
+        return None
 
-    @property
-    def samsung_adb(self) -> str:
-        return self.paths.get("samsung_adb", DEFAULTS["paths"]["samsung_adb"])
-
-    @property
-    def qualcomm_adb(self) -> str:
-        return self.paths.get("qualcomm_adb", DEFAULTS["paths"]["qualcomm_adb"])
-
-    @property
-    def qualcomm_fastboot(self) -> str:
-        return self.paths.get("qualcomm_fastboot", DEFAULTS["paths"]["qualcomm_fastboot"])
-
-    @property
-    def ultimate_mtk_dir(self) -> str:
-        return self.paths.get("ultimate_mtk_dir", DEFAULTS["paths"]["ultimate_mtk_dir"])
-
-    @property
-    def ultimate_hst_dir(self) -> str:
-        return self.paths.get("ultimate_hst_dir", DEFAULTS["paths"]["ultimate_hst_dir"])
-
-    @property
-    def unisoc_module_dir(self) -> str:
-        return self.paths.get("unisoc_module_dir", DEFAULTS["paths"]["unisoc_module_dir"])
-
-    @property
-    def unisoc_team_dir(self) -> str:
-        return self.paths.get("unisoc_team_dir", DEFAULTS["paths"]["unisoc_team_dir"])
+    def usb_dll_dirs(self) -> list[str]:
+        """Optional directories containing libusb-1.0.dll for native USB transports."""
+        dirs: list[str] = []
+        candidates = [
+            str(self.adv("edl_dll_dir", "") or "").strip(),
+            str(self.adv("mtk_dll_dir", "") or "").strip(),
+            str(self.adv("sprd_dll_dir", "") or "").strip(),
+        ]
+        for cand in candidates:
+            if cand and Path(cand).is_dir() and cand not in dirs:
+                dirs.append(cand)
+        return dirs
 
     @property
     def bootra1n_iso(self) -> str:
@@ -163,57 +169,8 @@ class Settings:
 
     # ------------------------------------------------------------- Apple helpers
     @property
-    def irecovery_path(self) -> str | None:
-        root = Path(self.ramdisk_dir)
-        for rel in (Path("tools") / "irecovery" / "irecovery.exe", Path("Library") / "irecovery.exe"):
-            p = root / rel
-            if p.is_file():
-                return str(p)
-        return None
-
-    @property
-    def gaster_path(self) -> str | None:
-        root = Path(self.ramdisk_dir)
-        for rel in (Path("drivers") / "gaster" / "win64" / "gaster.exe",
-                    Path("drivers") / "gaster" / "win64" / "gaster2.exe"):
-            p = root / rel
-            if p.is_file():
-                return str(p)
-        return None
-
-    @property
-    def iproxy_path(self) -> str | None:
-        p = Path(self.ramdisk_dir) / "Library" / "iproxy.exe"
-        return str(p) if p.is_file() else None
-
-    @property
-    def set_dfu_driver_path(self) -> str | None:
-        p = Path(self.ramdisk_dir) / "tools" / "SetDfuDriver.exe"
-        return str(p) if p.is_file() else None
-
-    @property
     def ramdisks_root(self) -> Path:
-        return Path(self.ramdisk_dir) / "ramdisks"
-
-    @property
-    def hacktivator_ideviceinfo(self) -> str | None:
-        p = Path(self.hacktivator_win) / "ideviceinfo.exe"
-        return str(p) if p.is_file() else None
-
-    @property
-    def hacktivator_idevice_id(self) -> str | None:
-        p = Path(self.hacktivator_win) / "idevice_id.exe"
-        return str(p) if p.is_file() else None
-
-    @property
-    def hacktivator_imobiledevice_dll(self) -> str | None:
-        p = Path(self.hacktivator_win) / "imobiledevice.dll"
-        return str(p) if p.is_file() else None
-
-    @property
-    def hacktivator_exe(self) -> str | None:
-        p = Path(self.hacktivator_dir) / "Hackt1vator.exe"
-        return str(p) if p.is_file() else None
+        return Path(self.apple_ramdisk_dir)
 
     # ------------------------------------------------------------- persistence
     def to_user_dict(self) -> dict[str, Any]:
@@ -301,8 +258,13 @@ def load_settings(path: str | os.PathLike | None = None,
         except Exception as exc:
             data["user_config_error"] = str(exc)
 
+    merged_paths = {str(k): str(v) for k, v in data.get("paths", {}).items()}
+    if not merged_paths.get("apple_tools_dir", "").strip():
+        merged_paths["apple_tools_dir"] = DEFAULTS["paths"]["apple_tools_dir"]
+    if not merged_paths.get("apple_ramdisk_dir", "").strip():
+        merged_paths["apple_ramdisk_dir"] = DEFAULTS["paths"]["apple_ramdisk_dir"]
     settings = Settings(
-        paths={str(k): str(v) for k, v in data.get("paths", {}).items()},
+        paths=merged_paths,
         bootra1n=dict(data.get("bootra1n", {})),
         advanced=dict(data.get("advanced", {})),
         manifest_path=str(manifest) if manifest.is_file() else None,

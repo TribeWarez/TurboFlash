@@ -111,7 +111,7 @@ def test_dashboard_refresh_all_updates_cards(qtbot, tmp_path, monkeypatch):
     assert "MediaTek: 1" in window.dashboard.card_devices.sub_label.text()
     assert "ADB" in window.dashboard.platform_cards["samsung"].status_label.text()
     assert "ADB" in window.dashboard.platform_cards["mediatek"].status_label.text()
-    assert "No devices" in window.dashboard.platform_cards["apple"].status_label.text()
+    assert "No device found" in window.dashboard.platform_cards["apple"].status_label.text()
 
 
 def test_app_version_flag(capsys):

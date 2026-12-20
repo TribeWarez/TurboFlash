@@ -21,6 +21,33 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
+function Remove-PathWithRetry {
+    param([string]$Path, [int]$Attempts = 3)
+    if (-not (Test-Path -LiteralPath $Path)) { return $true }
+    for ($i = 0; $i -lt $Attempts; $i++) {
+        try {
+            Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+            return $true
+        } catch {
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    return $false
+}
+
+function Clear-DirectoryContents {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $true }
+    try {
+        Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop | ForEach-Object {
+            Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop
+        }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 if (-not $Python) {
     $candidate = Join-Path $Root '.venv\Scripts\python.exe'
     if (Test-Path -LiteralPath $candidate) { $Python = $candidate } else { $Python = 'python' }
@@ -50,11 +77,59 @@ if (-not (Test-Path -LiteralPath (Join-Path $Root 'assets\turboflash.ico')) -or
 
 $dist = Join-Path $Root 'dist'
 $build = Join-Path $Root 'build'
-if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
+$appDist = Join-Path $dist 'TurboFlash'
+$appBuild = Join-Path $build 'TurboFlash'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
+New-Item -ItemType Directory -Path $build -Force | Out-Null
 
-& $Python -m PyInstaller --noconfirm --clean --distpath $dist --workpath $build (Join-Path $PSScriptRoot 'TurboFlash.spec')
+# Clear old artifacts individually so a locked dist folder does not block the
+# full release build.
+Get-ChildItem -LiteralPath $dist -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'TurboFlash' } | ForEach-Object {
+    if (-not (Remove-PathWithRetry $_.FullName)) {
+        Write-Host "Warning: could not remove old artifact $($_.FullName); it may be overwritten."
+    }
+}
+
+# If Explorer/indexer/antivirus holds the app folder itself open, build through
+# a staging folder and mirror the files back into the existing folder.
+$pyDist = $dist
+$pyWork = $build
+$stagedApp = $null
+if (Test-Path -LiteralPath $appDist) {
+    if (-not (Remove-PathWithRetry $appDist)) {
+        if (-not (Clear-DirectoryContents $appDist)) {
+            throw "Could not clean $appDist. Close TurboFlash and any Explorer/terminal window using that folder, then retry."
+        }
+        $stagingRoot = Join-Path $build ('.staging-dist-' + $PID)
+        Remove-PathWithRetry $stagingRoot | Out-Null
+        New-Item -ItemType Directory -Path $stagingRoot -Force | Out-Null
+        $pyDist = $stagingRoot
+        $stagedApp = Join-Path $stagingRoot 'TurboFlash'
+        Write-Host "Note: $appDist is locked by another process; using a staging folder and mirroring files."
+    }
+}
+if ((Test-Path -LiteralPath $appBuild) -and -not (Remove-PathWithRetry $appBuild)) {
+    $stagingWork = Join-Path $build ('.staging-work-' + $PID)
+    Remove-PathWithRetry $stagingWork | Out-Null
+    New-Item -ItemType Directory -Path $stagingWork -Force | Out-Null
+    $pyWork = $stagingWork
+    Write-Host "Note: $appBuild is locked; using a staging PyInstaller work folder."
+}
+
+& $Python -m PyInstaller --noconfirm --clean --distpath $pyDist --workpath $pyWork (Join-Path $PSScriptRoot 'TurboFlash.spec')
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed.' }
+if ($stagedApp) {
+    if (-not (Test-Path -LiteralPath (Join-Path $stagedApp 'TurboFlash.exe'))) {
+        throw "Expected staged executable missing: $stagedApp"
+    }
+    & robocopy.exe $stagedApp $appDist /MIR /NFL /NDL /NJH /NJS /NP /R:3 /W:1 | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+        throw "Could not mirror the staged build into $appDist (robocopy exit $LASTEXITCODE). Close any running TurboFlash.exe and retry."
+    }
+    Remove-PathWithRetry $pyDist | Out-Null
+}
+if ($pyWork -ne $build) { Remove-PathWithRetry $pyWork | Out-Null }
+
 $exe = Join-Path $dist 'TurboFlash\TurboFlash.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw "Expected executable missing: $exe" }
 

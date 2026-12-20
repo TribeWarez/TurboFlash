@@ -6,7 +6,6 @@ import json
 import os
 import re
 import time
-from pathlib import Path
 from typing import Any
 
 from turboflash.core.process import run_process, which
@@ -139,48 +138,6 @@ def get_libusbk_published_inf() -> str | None:
             if m:
                 return os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "INF", m.group(1))
     return None
-
-
-def find_apple_dfu_inf(ramdisk_dir: str, log_dir: str | None = None) -> str | None:
-    """Locate the published Apple WinUSB DFU INF (saved state first, then scan INF dir)."""
-    windir = os.environ.get("WINDIR", r"C:\Windows")
-    state_dirs = []
-    if log_dir:
-        state_dirs.append(Path(log_dir))
-    state_dirs.append(Path(ramdisk_dir) / "Logs")
-    for d in state_dirs:
-        f = d / "apple_dfu_driver_inf.txt"
-        if f.is_file():
-            try:
-                name = f.read_text(encoding="utf-8", errors="ignore").splitlines()[0].strip()
-            except (OSError, IndexError):
-                continue
-            if re.fullmatch(r"oem\d+\.inf", name, re.IGNORECASE):
-                p = Path(windir) / "INF" / name
-                if p.is_file():
-                    return str(p)
-    inf_dir = Path(windir) / "INF"
-    try:
-        for p in inf_dir.glob("oem*.inf"):
-            try:
-                if "AppleUsbMux_Install" in p.read_text(encoding="utf-8", errors="ignore"):
-                    return str(p)
-            except OSError:
-                continue
-    except OSError:
-        pass
-    return None
-
-
-def save_apple_dfu_inf(ramdisk_dir: str, inf_name: str) -> None:
-    if not re.fullmatch(r"oem\d+\.inf", inf_name or "", re.IGNORECASE):
-        return
-    try:
-        log_dir = Path(ramdisk_dir) / "Logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        (log_dir / "apple_dfu_driver_inf.txt").write_text(inf_name, encoding="ascii")
-    except OSError:
-        pass
 
 
 def get_apple_dfu_driver_status() -> dict[str, Any]:

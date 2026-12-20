@@ -1,20 +1,13 @@
 # TurboFlash source/tool manifest.
-# Paths point at user-supplied, locally installed tools/assets. Nothing here is redistributed.
+# Paths point at optional user-supplied files/assets. Nothing here is redistributed.
+# Apple normal-mode, DFU/recovery and device-service operations are native Python
+# (usbmux/lockdown/AFC/diagnostics/installation/mobileactivation + PyUSB); no
+# external helper folders or binaries are required. ADB and Fastboot are native too.
 
 [paths]
-umt_online = 'C:\UMTOnline'
-ultimate_sams_dir = 'C:\UMTOnline\UltimateSams'
-qc_fire_dir = 'C:\UMTOnline\QcFire'
-hacktivator_dir = 'G:\Hacktivator'
-hacktivator_win = 'G:\Hacktivator\win-x64'
-ramdisk_dir = 'C:\UMT\iphone_ramdisk_module'
-samsung_adb = 'C:\UMTOnline\UltimateSams\adb.exe'
-qualcomm_adb = 'C:\UMTOnline\QcFire\adb.exe'
-qualcomm_fastboot = 'C:\UMTOnline\QcFire\fastboot.exe'
-ultimate_mtk_dir = 'C:\UMTOnline\UltimateMTK2'
-ultimate_hst_dir = 'C:\UMTOnline\UltimateHST'
-unisoc_module_dir = 'C:\UMT\unisoc_module'
-unisoc_team_dir = 'C:\UmtTeam\unisoc_module'
+# Optional override folder for <ProductType>/<BuildVersion>/patched.plist files.
+# Blank uses the bundled MIT hacktiv8 corpus in assets/apple_bypass/patched_plists.zip.
+patched_plist_dir = ''
 
 [bootra1n]
 # bootra1n-x86_64-0.10.1-20200408.iso
