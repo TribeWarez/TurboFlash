@@ -21,6 +21,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from turboflash.core.models import OperationSpec, RiskLevel
+from turboflash.core.settings import Settings
+from turboflash.usb.writer import enumerate_usb_disks, validate_iso
+
 
 def _form_row(form: QFormLayout, label_text: str, widget: QWidget) -> QLabel:
     """Add a form row with a buddy label and accessible name for keyboard/screen-reader use."""
@@ -45,10 +49,6 @@ def _configure_dialog_buttons(buttons: QDialogButtonBox, ok_text: str = "OK",
         cancel.setText(cancel_text)
         cancel.setAutoDefault(True)
         cancel.setAccessibleName(cancel_text)
-
-from turboflash.core.models import OperationSpec, RiskLevel
-from turboflash.core.settings import Settings
-from turboflash.usb.writer import enumerate_usb_disks, validate_iso
 
 
 class InputDialog(QDialog):
