@@ -1,7 +1,7 @@
 #define MyAppName "TurboFlash"
 #define MyAppVersion "0.2.0"
 #define MyAppPublisher "TurboFlash Contributors"
-#define MyAppURL "https://github.com/turboflash/turboflash"
+#define MyAppURL "https://github.com/TribeWarez/TurboFlash"
 #define MyAppExeName "TurboFlash.exe"
 
 [Setup]

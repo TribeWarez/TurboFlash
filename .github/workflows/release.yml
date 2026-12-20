@@ -1,0 +1,174 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    name: Build and publish Windows release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      QT_QPA_PLATFORM: offscreen
+      TURBOFLASH_SIGN_PFX_BASE64: ${{ secrets.TURBOFLASH_SIGN_PFX_BASE64 }}
+      TURBOFLASH_SIGN_PFX_PASSWORD: ${{ secrets.TURBOFLASH_SIGN_PFX_PASSWORD }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package and dev/build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,build]"
+
+      - name: Verify tag matches package and packaging versions
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (& python -c "import turboflash; print(turboflash.__version__)").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw "Could not determine TurboFlash version." }
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -ne "v$version") {
+            throw "Tag '$tag' does not match package version 'v$version' (src/turboflash/__init__.py)."
+          }
+          $escaped = [regex]::Escape($version)
+          $pyproject = Get-Content -LiteralPath "pyproject.toml" -Raw
+          if ($pyproject -notmatch "(?m)^version\s*=\s*`"$escaped`"\s*$") {
+            throw "pyproject.toml version does not match $version."
+          }
+          $iss = Get-Content -LiteralPath "packaging/installer.iss" -Raw
+          if ($iss -notmatch "#define MyAppVersion `"$escaped`"") {
+            throw "packaging/installer.iss MyAppVersion does not match $version."
+          }
+          $versionInfo = Get-Content -LiteralPath "packaging/version_info.txt" -Raw
+          if ($versionInfo -notmatch "StringStruct\('ProductVersion', '$escaped'\)") {
+            throw "packaging/version_info.txt ProductVersion does not match $version."
+          }
+          $manifest = Get-Content -LiteralPath "packaging/TurboFlash.manifest" -Raw
+          if ($manifest -notmatch "version=`"$escaped\.0`"") {
+            throw "packaging/TurboFlash.manifest version does not match $version.0."
+          }
+          Write-Host "Release tag $tag matches package version $version."
+
+      - name: Ruff lint
+        run: python -m ruff check src tests
+
+      - name: Mypy type check
+        run: python -m mypy src
+
+      - name: Pytest (offscreen Qt + coverage)
+        run: python -m pytest -q --cov=turboflash --cov-report=term-missing --cov-report=xml:coverage.xml
+
+      - name: Compile check
+        run: python -m compileall -q src
+
+      - name: pip dependency check
+        run: python -m pip check
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Configure optional code signing
+        if: env.TURBOFLASH_SIGN_PFX_BASE64 != ''
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pfxPath = Join-Path $env:RUNNER_TEMP "turboflash-signing.pfx"
+          [System.IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:TURBOFLASH_SIGN_PFX_BASE64))
+          "TURBOFLASH_SIGN_PFX=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($env:TURBOFLASH_SIGN_PFX_PASSWORD) {
+            "TURBOFLASH_SIGN_PFX_PASSWORD=$($env:TURBOFLASH_SIGN_PFX_PASSWORD)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Build one-folder app, portable ZIP and installer
+        run: pwsh -NoProfile -File packaging/build.ps1 -SkipTests
+
+      - name: Smoke test packaged executable
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "dist\TurboFlash\TurboFlash.exe"
+          if (-not (Test-Path -LiteralPath $exe)) { throw "Packaged executable missing: $exe" }
+          $p = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Packaged smoke test failed with exit code $($p.ExitCode)" }
+          $logDir = Join-Path $env:LOCALAPPDATA "TurboFlash\logs"
+          $log = Get-ChildItem -LiteralPath $logDir -Filter "*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $log) { throw "No audit log written by packaged smoke test." }
+          Get-Content -LiteralPath $log.FullName -Tail 3
+
+      - name: Verify release artifacts
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (& python -c "import turboflash; print(turboflash.__version__)").Trim()
+          $required = @(
+            "dist\TurboFlash\TurboFlash.exe",
+            "dist\TurboFlash-$version-portable.zip",
+            "dist\TurboFlash-Setup-$version.exe",
+            "dist\SHA256SUMS.txt"
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file)) { throw "Missing release artifact: $file" }
+          }
+          Get-Content -LiteralPath "dist\SHA256SUMS.txt"
+          Get-ChildItem -LiteralPath "dist" | Select-Object Name, Length
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TurboFlash-${{ github.ref_name }}-windows-x64
+          path: |
+            dist/TurboFlash-Setup-*.exe
+            dist/TurboFlash-*-portable.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          $files = @(
+            Get-ChildItem -LiteralPath "dist" -File |
+              Where-Object { $_.Name -match '^TurboFlash-Setup-.*\.exe$|^TurboFlash-.*-portable\.zip$|^SHA256SUMS\.txt$' } |
+              Sort-Object Name |
+              ForEach-Object { $_.FullName }
+          )
+          if ($files.Count -lt 3) {
+            throw "Expected installer, portable ZIP and SHA256SUMS.txt; found $($files.Count) file(s)."
+          }
+          $releaseFlags = @()
+          if ($tag -match '-') { $releaseFlags += '--prerelease' }
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+          if ($releaseExists) {
+            Write-Host "Release $tag already exists; uploading artifacts with --clobber."
+            & gh release upload $tag @files --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed." }
+          } else {
+            & gh release create $tag @files --title "TurboFlash $tag" --generate-notes --verify-tag @releaseFlags
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
+          }
+
+      - name: Clean up code signing certificate
+        if: always()
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "turboflash-signing.pfx"
+          if (Test-Path -LiteralPath $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
