@@ -349,7 +349,7 @@ builds the PyInstaller one-folder application from `packaging/TurboFlash.spec`, 
   `requireAdministrator` manifest
 - `dist\TurboFlash-<version>-portable.zip` — portable archive of the one-folder app
 - `dist\TurboFlash-Setup-<version>.exe` — Inno Setup installer when `ISCC.exe` is available
-- `dist\SHA256SUMS.txt` — SHA-256 checksums for the produced artifacts
+- `dist\SHA256SUMS.txt` — SHA-256 checksums for the portable ZIP and installer
 
 Smoke-test the packaged executable:
 

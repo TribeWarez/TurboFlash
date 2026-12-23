@@ -4,7 +4,7 @@ Builds TurboFlash Windows artifacts:
   dist\TurboFlash\TurboFlash.exe         PyInstaller one-folder app (unsigned unless signing is configured)
   dist\TurboFlash-<version>-portable.zip  portable archive of the one-folder app
   dist\TurboFlash-Setup-<version>.exe     Inno Setup installer (when ISCC.exe is available)
-  dist\SHA256SUMS.txt                     checksums for produced artifacts
+  dist\SHA256SUMS.txt                     checksums for the portable ZIP and installer
 
 Signing hooks (env vars, optional; see packaging\sign.ps1):
   TURBOFLASH_SIGN_PFX / TURBOFLASH_SIGN_PFX_PASSWORD or TURBOFLASH_SIGN_THUMBPRINT
@@ -172,8 +172,10 @@ if (-not $SkipInstaller) {
     }
 }
 
-# Checksums + summary
-$artifacts = @($exe, $zip)
+# Checksums + summary: hash the files that are actually published as release
+# assets (portable ZIP and installer when built). The loose
+# dist\TurboFlash\TurboFlash.exe is validated by CI but is not uploaded alone.
+$artifacts = @($zip)
 if ($installer) { $artifacts += $installer }
 $lines = foreach ($a in $artifacts) {
     $hash = (Get-FileHash -LiteralPath $a -Algorithm SHA256).Hash.ToLowerInvariant()

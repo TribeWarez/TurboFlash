@@ -129,7 +129,8 @@ jobs:
             if (-not (Test-Path -LiteralPath $file)) { throw "Missing release artifact: $file" }
           }
           $sums = Get-Content -LiteralPath "dist\SHA256SUMS.txt" | Where-Object { $_.Trim() }
-          if ($sums.Count -lt 3) { throw "SHA256SUMS.txt has fewer than 3 entries." }
+          if ($sums.Count -lt 2) { throw "SHA256SUMS.txt has fewer than 2 entries." }
+          $seen = @{}
           foreach ($line in $sums) {
             if ($line -notmatch '^([0-9a-f]{64})\s+(.+)$') { throw "Malformed SHA256SUMS line: $line" }
             $expected = $Matches[1].ToLowerInvariant()
@@ -138,6 +139,10 @@ jobs:
             if (-not (Test-Path -LiteralPath $artifact)) { throw "Checksummed artifact missing: $name" }
             $actual = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $expected) { throw "SHA-256 mismatch for $name (expected $expected, got $actual)." }
+            $seen[$name] = $true
+          }
+          foreach ($expectedName in @("TurboFlash-$version-portable.zip", "TurboFlash-Setup-$version.exe")) {
+            if (-not $seen.ContainsKey($expectedName)) { throw "SHA256SUMS.txt is missing $expectedName." }
           }
           Get-Content -LiteralPath "dist\SHA256SUMS.txt"
           Write-Host "Verified $($sums.Count) release artifact checksum(s)."
