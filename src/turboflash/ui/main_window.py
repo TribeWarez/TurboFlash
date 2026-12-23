@@ -551,9 +551,14 @@ class MainWindow(QMainWindow):
 
     def _add_nav_section(self, title: str) -> None:
         row = self.nav.count()
-        item = QListWidgetItem(title.upper())
+        # Keep the item text empty: the custom header label renders the title.
+        # Populating both the item text and item widget caused double-painted/underlined headings.
+        item = QListWidgetItem("")
         item.setFlags(Qt.NoItemFlags)
-        item.setSizeHint(QSize(192, 25))
+        # The navList item stylesheet consumes 14 px of vertical padding/margin
+        # (6 px top/bottom + 1 px margin top/bottom), so the size hint must leave
+        # room for the label itself or the section heading is clipped.
+        item.setSizeHint(QSize(192, 31))
         item.setData(Qt.UserRole, None)
         self.nav.addItem(item)
         wrap = QWidget()
@@ -574,14 +579,15 @@ class MainWindow(QMainWindow):
         row = self.nav.count()
         item = QListWidgetItem("")
         item.setFlags(Qt.NoItemFlags)
-        item.setSizeHint(QSize(192, 9))
+        # Leave at least 1 px of content height after the item padding (14 px).
+        item.setSizeHint(QSize(192, 15))
         self.nav.addItem(item)
         wrap = QWidget()
         wrap.setObjectName("navDividerWrap")
         wrap.setStyleSheet("background: transparent; border: none;")
         wrap.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         layout = QVBoxLayout(wrap)
-        layout.setContentsMargins(14, 4, 14, 4)
+        layout.setContentsMargins(14, 0, 14, 0)
         line = QFrame()
         line.setObjectName("navDivider")
         line.setAttribute(Qt.WA_StyledBackground, True)

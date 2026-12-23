@@ -571,7 +571,7 @@ QPushButton#platformOpenButton:pressed {{ background-color: {t.ghost_pressed_bg}
 QLabel#platformStatus {{ font-size: 8.4pt; background: transparent; }}
 QLabel#platformStatusDot {{ background: transparent; }}
 QLabel#statDot {{ background: transparent; }}
-QLabel#navSectionLabel {{ color: {t.text_muted}; font-size: 7.4pt; font-weight: 700; letter-spacing: 1px; background: transparent; padding: 7px 12px 2px 13px; }}
+QLabel#navSectionLabel {{ color: {t.text_muted}; font-size: 6.8pt; font-weight: 700; letter-spacing: 0.3px; background: transparent; padding: 2px 2px 2px 12px; text-decoration: none; }}
 QFrame#navDivider {{ background-color: {t.separator}; border: none; max-height: 1px; }}
 QFrame#envHeaderRow {{ background: transparent; border: none; border-bottom: 1px solid {t.border_soft}; }}
 QLabel#envHeader {{ color: {t.text_muted}; font-size: 7.4pt; font-weight: 700; letter-spacing: 0.8px; background: transparent; }}

@@ -177,8 +177,12 @@ def _soc_family(product_type: str) -> str:
         return "A9"
     if p in _A10_PRODUCTS:
         return "A10"
-    if p.startswith(("iPhone11,", "iPhone12,")):
-        return "A11/A12+"
+    if p.startswith("iPhone10,"):
+        return "A11"
+    if p.startswith("iPhone11,"):
+        return "A12"
+    if p.startswith("iPhone12,"):
+        return "A13"
     return ""
 
 

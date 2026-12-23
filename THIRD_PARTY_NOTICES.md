@@ -53,6 +53,18 @@ not part of this repository. Source runs may load a user-installed
 `libusb-1.0.dll` from a system/configured folder; frozen builds use the bundled
 copy described above.
 
+## Native checkm8 / unlock-flow attribution
+
+The native activation-lock unlock flow in `device/apple_unlock.py` and the
+checkm8 implementation in `device/apple_checkm8.py` are Python ports of the
+tr4mpass project (`https://github.com/tr4m0ryp/tr4mpass`) flow (Path A checkm8
++ ramdisk/SSH/activation/deletescript; Path B identity + session activation).
+The chip offset table in `device/apple_chip_db.py` and the embedded checkm8
+payload blobs in `device/apple_payloads.py` originate from gaster
+(`https://github.com/0x7ff/gaster`, Apache License 2.0) via tr4mpass; the
+gaster-derived table and payload bytes retain their upstream notices here.
+No Apple firmware, ramdisk images or signing certificates are bundled.
+
 Reverse-engineering evidence files under `reverse-engineering/extracts/` are generated analysis
 artifacts and are excluded from source distributions by `.gitignore`; only reports and scripts are
 tracked.

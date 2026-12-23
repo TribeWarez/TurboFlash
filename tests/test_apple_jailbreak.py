@@ -101,6 +101,7 @@ def test_plan_jailbreak_dopamine_routing_and_metadata():
 
     iphone11 = aj.plan_jailbreak({"ProductType": "iPhone12,1", "ProductVersion": "26.0.1"})
     assert iphone11["supported"] and iphone11["method"] == "dopamine"
+    assert iphone11["soc"] == "A13"
     assert iphone11["preferred"] == "dopamine"
     assert iphone11["recommended"] == "Dopamine v3.0.13"
     assert iphone11["sideload_ipa"] is True

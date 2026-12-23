@@ -1,0 +1,61 @@
+name: Feature request
+description: Suggest a new capability, platform module or UX improvement
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please keep requests within the project's safety boundaries: no vendor authentication
+        bypasses, no unlock-code generation and no redistribution of vendor binaries, firmware,
+        loaders or ramdisk images.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What owner-authorized servicing workflow is missing or awkward today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the module, operation, CLI/UI change or documentation improvement.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Primary platform
+      options:
+        - Samsung
+        - Qualcomm
+        - Apple
+        - MediaTek
+        - Unisoc
+        - Xiaomi
+        - Huawei
+        - Core / UI / CLI
+        - Docs / website / release
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety, risk and hardware requirements
+      description: What risk level, dry-run behavior, confirmation tokens and hardware would this need?
+      placeholder: "Example: read-only info first, destructive write behind CONFIRM + typed token, fake-transport tests"
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: This request does not ask to bypass vendor authentication or redistribute vendor binaries/firmware.
+          required: true
+        - label: I searched existing issues, PLAN.md and the documentation.
+          required: true

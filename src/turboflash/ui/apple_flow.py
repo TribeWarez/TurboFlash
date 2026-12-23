@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -85,6 +86,21 @@ class AppleJailbreakDialog(QDialog):
         subtitle.setObjectName("sectionSubtitle")
         root.addWidget(subtitle)
 
+        # Keep the status/checklist/actions scrollable so the dialog stays usable
+        # on smaller or high-DPI screens while the activity log stays visible.
+        scroll = QScrollArea()
+        scroll.setObjectName("appleFlowScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll_content = QWidget()
+        scroll_content.setObjectName("appleFlowContent")
+        content_layout = QVBoxLayout(scroll_content)
+        content_layout.setContentsMargins(0, 0, 6, 0)
+        content_layout.setSpacing(10)
+        scroll.setWidget(scroll_content)
+        root.addWidget(scroll, 1)
+
         # ------------------------------------------------------------ summary
         summary_card = QFrame()
         summary_card.setObjectName("card")
@@ -100,7 +116,7 @@ class AppleJailbreakDialog(QDialog):
         self.summary_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.summary_label.setObjectName("deviceText")
         sl.addWidget(self.summary_label)
-        root.addWidget(summary_card)
+        content_layout.addWidget(summary_card)
 
         # -------------------------------------------------------------- steps
         steps_card = QFrame()
@@ -133,7 +149,7 @@ class AppleJailbreakDialog(QDialog):
         self.steps_label.setTextFormat(Qt.RichText)
         self.steps_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         stl.addWidget(self.steps_label)
-        root.addWidget(steps_card)
+        content_layout.addWidget(steps_card)
 
         # ------------------------------------------------------------ actions
         actions_card = QFrame()
@@ -238,7 +254,8 @@ class AppleJailbreakDialog(QDialog):
         tweak_hint.setWordWrap(True)
         row4.addWidget(tweak_hint, 1)
         al.addLayout(row4)
-        root.addWidget(actions_card)
+        content_layout.addWidget(actions_card)
+        content_layout.addStretch(1)
 
         # ------------------------------------------------------- progress/log
         prog_row = QHBoxLayout()
@@ -271,11 +288,12 @@ class AppleJailbreakDialog(QDialog):
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(4000)
-        self.log_view.setMinimumHeight(120)
+        self.log_view.setMinimumHeight(96)
+        self.log_view.setMaximumHeight(170)
         self.log_view.setPlaceholderText("Operation logs and results will appear here.")
         self.log_view.setObjectName("logView")
         ll.addWidget(self.log_view)
-        root.addWidget(log_card, 1)
+        root.addWidget(log_card, 0)
 
         bottom = QHBoxLayout()
         bottom.addStretch(1)

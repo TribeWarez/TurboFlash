@@ -353,6 +353,38 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--respring", action="store_true", help="Kill SpringBoard after installation")
     a.add_argument("--confirm", default="")
     a.add_argument("--dry-run", action="store_true")
+    a = aps.add_parser("unlock-status", help="Read-only unlock flow plan (Path A checkm8 / Path B session)")
+    a.add_argument("--path", default="auto", choices=["auto", "a", "b", "path_a", "path_b"],
+                   help="auto = pick Path A (A5-A11 checkm8) or Path B (A12+ session) from CPID")
+    a.add_argument("--cpid", default="", help="CPID override (hex, applied only when device reports 0)")
+    a.add_argument("--ecid", default="", help="ECID override (hex, applied only when device reports 0)")
+    a = aps.add_parser("unlock-flow", help="Run native unlock flow (Path A checkm8 / Path B identity+session)")
+    a.add_argument("--path", default="auto", choices=["auto", "a", "b", "path_a", "path_b"])
+    a.add_argument("--cpid", default="", help="CPID override (hex, applied only when device reports 0)")
+    a.add_argument("--ecid", default="", help="ECID override (hex, applied only when device reports 0)")
+    a.add_argument("--product-type", default="", help="ProductType for ramdisk image lookup (blank = device)")
+    a.add_argument("--ibss", default="", help="Signed iBSS image path (blank = ramdisk folder lookup)")
+    a.add_argument("--ibec", default="", help="Signed iBEC image path (blank = ramdisk folder lookup)")
+    a.add_argument("--devicetree", default="", help="DeviceTree image path (blank = ramdisk folder lookup)")
+    a.add_argument("--trustcache", default="", help="Static trust cache image (optional)")
+    a.add_argument("--ramdisk", default="", help="Staged ramdisk .dmg/.img4 path (blank = ramdisk folder lookup)")
+    a.add_argument("--patched-mad", default="", help="Patched mobileactivationd binary (Path A)")
+    a.add_argument("--ssh-host", default="", help="Ramdisk SSH host (default 127.0.0.1)")
+    a.add_argument("--ssh-port", type=int, default=2222, help="Ramdisk SSH port (default 2222)")
+    a.add_argument("--ssh-user", default="", help="Ramdisk SSH user (default root)")
+    a.add_argument("--ssh-password", default="", help="Ramdisk SSH password (default alpine)")
+    a.add_argument("--ssh-timeout", type=float, default=120.0, help="Ramdisk boot/SSH timeout in seconds")
+    a.add_argument("--signing-key", default="", help="P-256 private key PEM used to ECDSA-sign AccountToken")
+    a.add_argument("--jbinit-patcher", default="", help="Override AMFI patch command (default /usr/bin/jbinit --patch-amfi ...)")
+    a.add_argument("--session-mode", default="offline", choices=["offline", "online"],
+                   help="Path B drmHandshake: offline local response (default) or online Albert")
+    a.add_argument("--confirm", default="")
+    a.add_argument("--dry-run", action="store_true")
+    a = aps.add_parser("online-activate", help="Online activation via Albert (tr4mpass --activate-only)")
+    a.add_argument("--confirm", default="")
+    a.add_argument("--dry-run", action="store_true")
+    a = aps.add_parser("probe-albert", help="Probe Albert drmHandshake and dump IngestBody fields (no deviceActivation)")
+    a.add_argument("--dry-run", action="store_true")
     # Additional vendor scaffolds ------------------------------------------------
     vendor_sub: dict[str, Any] = {}
     for pid, label in (("mediatek", "MediaTek"), ("unisoc", "Unisoc"),
@@ -736,6 +768,27 @@ def main(argv: list[str] | None = None) -> int:
             inputs = {"deb_path": args.deb, "preset": args.preset, "ssh_port": str(args.ssh_port),
                       "respring": "1" if args.respring else "0", "confirm": args.confirm}
             return _run_op(plugins, "apple", "deb_install", inputs=inputs, dry_run=dry)
+        if args.action == "unlock-status":
+            inputs = {"path": args.path, "cpid": args.cpid, "ecid": args.ecid}
+            return _run_op(plugins, "apple", "unlock_status", inputs=inputs, dry_run=False)
+        if args.action == "unlock-flow":
+            inputs = {
+                "path": args.path, "cpid": args.cpid, "ecid": args.ecid,
+                "product_type": args.product_type, "ibss": args.ibss, "ibec": args.ibec,
+                "devicetree": args.devicetree, "trustcache": args.trustcache,
+                "ramdisk": args.ramdisk, "patched_mad": args.patched_mad,
+                "ssh_host": args.ssh_host, "ssh_port": str(args.ssh_port),
+                "ssh_user": args.ssh_user, "ssh_password": args.ssh_password,
+                "ssh_timeout": str(args.ssh_timeout), "signing_key": args.signing_key,
+                "jbinit_patcher": args.jbinit_patcher, "session_mode": args.session_mode,
+                "confirm": args.confirm,
+            }
+            return _run_op(plugins, "apple", "unlock_flow", inputs=inputs, dry_run=dry)
+        if args.action == "online-activate":
+            return _run_op(plugins, "apple", "online_activate",
+                           inputs={"confirm": args.confirm}, dry_run=dry)
+        if args.action == "probe-albert":
+            return _run_op(plugins, "apple", "probe_albert", inputs={}, dry_run=dry)
     if args.group in {"mediatek", "unisoc", "xiaomi", "huawei"}:
         dry = getattr(args, "dry_run", False)
         if args.group == "mediatek":

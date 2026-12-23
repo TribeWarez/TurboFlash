@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Website and documentation
+    url: https://turboflash.tribewarez.com
+    about: Screenshots, platform coverage, download links and roadmap.
+  - name: Security policy
+    url: https://github.com/TribeWarez/TurboFlash/blob/main/SECURITY.md
+    about: Report security-sensitive issues privately; do not open a public issue.
+  - name: Contributing guide
+    url: https://github.com/TribeWarez/TurboFlash/blob/main/CONTRIBUTING.md
+    about: Development setup, checks and pull request expectations.

@@ -1,0 +1,86 @@
+name: Bug report
+description: Report a reproducible problem in TurboFlash
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please redact device serial numbers, IMEI/MEID,
+        ECID/UDID, activation records, account tokens and other personal data before posting.
+        Only service devices you own or are authorized to repair.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened, and what did you expect instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Area
+      options:
+        - Samsung
+        - Qualcomm
+        - Apple
+        - MediaTek
+        - Unisoc
+        - Xiaomi
+        - Huawei
+        - Desktop UI
+        - CLI
+        - Packaging / installer
+        - Website / docs
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TurboFlash version
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "Windows 11 24H2, Python 3.12 / packaged exe, Administrator / standard user"
+    validations:
+      required: true
+  - type: textarea
+    id: device
+    attributes:
+      label: Device context (sanitized)
+      description: Model, chipset, mode (ADB/Fastboot/EDL/DFU/etc.), driver state. Omit serials and identifiers.
+      placeholder: "Example: Pixel 4a, Qualcomm, EDL 9008, WinUSB bound"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Run CLI command ... --dry-run
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or JSON output
+      description: Paste redacted activity log or CLI stderr/stdout.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and documentation.
+          required: true
+        - label: I removed personal data, identifiers, activation records and secrets from this report.
+          required: true
+        - label: This is not a security vulnerability (I will use SECURITY.md for that).
+          required: true
+        - label: The device involved is owned by me or I am authorized to service it.
+          required: true

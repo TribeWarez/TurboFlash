@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TurboFlash — native multi-vendor device servicing toolkit</title>
+  <meta name="description" content="TurboFlash is an open-source Windows desktop and CLI toolkit for inspecting and servicing Samsung, Qualcomm, Apple, MediaTek, Unisoc, Xiaomi and Huawei devices with explicit safety gates, dry runs and audit logging.">
+  <meta name="theme-color" content="#0c0616">
+  <meta property="og:title" content="TurboFlash — native multi-vendor device servicing toolkit">
+  <meta property="og:description" content="Native USB ADB/Fastboot, Qualcomm EDL/Firehose, Apple checkm8/unlock/jailbreak workflows, MediaTek BROM/DA and more — open source under MIT.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://turboflash.tribewarez.com/">
+  <meta property="og:image" content="https://turboflash.tribewarez.com/screenshots/dashboard.png">
+  <link rel="canonical" href="https://turboflash.tribewarez.com/">
+  <link rel="icon" type="image/png" href="assets/turboflash.png">
+  <link rel="apple-touch-icon" href="assets/turboflash.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="TurboFlash home">
+        <img src="assets/turboflash.png" width="32" height="32" alt="">
+        <span class="brand-text">
+          <strong>TurboFlash</strong>
+          <small>v0.3.0 · MIT</small>
+        </span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation">
+        <span></span><span></span><span></span>
+      </button>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="#platforms">Platforms</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="#roadmap">Roadmap</a>
+        <a href="#community">Community</a>
+        <a class="nav-github" href="https://github.com/TribeWarez/TurboFlash" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot"></span> Open source · Windows 10/11 · Python 3.11+</p>
+          <h1>One native workspace for <span class="grad">mobile device servicing</span>.</h1>
+          <p class="lead">
+            TurboFlash combines a PySide6 desktop app and a JSON-emitting CLI for inspecting and
+            servicing Samsung, Qualcomm, Apple, MediaTek, Unisoc, Xiaomi and Huawei devices.
+            Native USB protocols, explicit risk levels, dry-run previews, confirmation tokens and
+            a local audit log — no dongle, online account or bundled vendor binaries required.
+          </p>
+          <div class="hero-actions">
+            <a class="button primary" href="https://github.com/TribeWarez/TurboFlash/releases/latest" rel="noopener">
+              Download v0.3.0
+            </a>
+            <a class="button secondary" href="https://github.com/TribeWarez/TurboFlash#readme" rel="noopener">
+              Read the documentation
+            </a>
+            <a class="button ghost" href="https://github.com/TribeWarez/TurboFlash" rel="noopener">View source</a>
+          </div>
+          <ul class="hero-notes">
+            <li>Unsigned Windows installer, portable ZIP and <code>SHA256SUMS.txt</code></li>
+            <li>Owner-authorized servicing only — destructive actions are gated</li>
+            <li>Nothing phones home; logs and settings stay on your PC</li>
+          </ul>
+        </div>
+        <div class="hero-shot">
+          <a class="shot-frame" href="screenshots/dashboard.png" data-lightbox="Dashboard">
+            <img src="screenshots/dashboard.png" width="1440" height="900" alt="TurboFlash dashboard showing platform cards, device scan status and environment diagnostics">
+          </a>
+        </div>
+      </div>
+      <div class="container stats" aria-label="Project facts">
+        <div class="stat"><strong>7</strong><span>platform plugins</span></div>
+        <div class="stat"><strong>72</strong><span>documented operations</span></div>
+        <div class="stat"><strong>300+</strong><span>automated tests</span></div>
+        <div class="stat"><strong>0</strong><span>bundled vendor binaries</span></div>
+      </div>
+    </section>
+
+    <section class="section safety-strip">
+      <div class="container safety-inner">
+        <div class="safety-icon" aria-hidden="true">✓</div>
+        <div>
+          <h2>Built around an explicit safety model</h2>
+          <p>
+            Only service devices you own or are authorized to repair. Destructive operations require
+            typed confirmation tokens and support preview-only dry runs. Every action is written to a
+            local audit log. TurboFlash does not bypass UMT dongle/credit checks, Mi Auth, Qualcomm SLA,
+            vendor unlock codes, fused Huawei loaders or other vendor authentication, and it does not
+            redistribute firmware, loaders, ramdisk images or vendor binaries.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="platforms">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot"></span> Platform coverage</p>
+          <h2>Core platforms plus honest vendor scaffolds</h2>
+          <p class="section-sub">Capabilities are labelled by maturity. Experimental and hardware-pending paths are documented in the repository plan instead of being overstated.</p>
+        </div>
+        <div class="platform-grid">
+          <article class="platform-card core">
+            <header><span class="platform-mark samsung">S</span><div><h3>Samsung</h3><span class="badge ready">Core</span></div></header>
+            <p>Modem/COM and ADB detection, experimental AT info and console, the recovered 7-command AT sequence to enable ADB, and an experimental AT-based FRP sequence with optional user-supplied payload staging.</p>
+            <ul class="chips"><li>AT / COM</li><li>Native ADB</li><li>FRP notes</li></ul>
+          </article>
+          <article class="platform-card core">
+            <header><span class="platform-mark qualcomm">Q</span><div><h3>Qualcomm</h3><span class="badge ready">Core</span></div></header>
+            <p>Native ADB/Fastboot, Sahara + Firehose EDL info, offline package planning, partition backup, raw/sparse flashing, multi-LUN FRP erase, Fastboot flash/FRP/unlock and a unified FRP reset router.</p>
+            <ul class="chips"><li>EDL / Firehose</li><li>Fastboot</li><li>FRP router</li></ul>
+          </article>
+          <article class="platform-card core">
+            <header><span class="platform-mark apple">A</span><div><h3>Apple</h3><span class="badge ready">Core</span></div></header>
+            <p>Native usbmux/lockdown/AFC/diagnostics/installation_proxy/mobileactivation, DFU/recovery USB, native checkm8, the tr4mpass-derived Path A/B unlock flow, activation tools, jailbreak/sideload orchestration and a verified bootra1n USB writer.</p>
+            <ul class="chips"><li>Checkm8</li><li>Unlock flow</li><li>Dopamine / legacy</li></ul>
+          </article>
+          <article class="platform-card">
+            <header><span class="platform-mark mediatek">M</span><div><h3>MediaTek</h3><span class="badge experimental">Experimental</span></div></header>
+            <p>ADB/Fastboot info, clean-room BROM/PreLoader handshake, user-supplied DA upload, eMMC/UFS GPT backup, partition write, FRP zero-write erase and an offline SP Flash Tool scatter parser. NAND/NOR/PMT and auth-protected targets are refused.</p>
+            <ul class="chips"><li>BROM / DA</li><li>XFLASH GPT</li><li>Scatter parser</li></ul>
+          </article>
+          <article class="platform-card">
+            <header><span class="platform-mark unisoc">U</span><div><h3>Unisoc</h3><span class="badge guides">Scaffold</span></div></header>
+            <p>ADB/Fastboot info, guides, download-mode USB/COM transport descriptors and clearly marked FDL1/FDL2 placeholders. No guessed FDL commands are sent and write placeholders keep their confirmation gates.</p>
+            <ul class="chips"><li>Transport info</li><li>FDL placeholders</li></ul>
+          </article>
+          <article class="platform-card">
+            <header><span class="platform-mark xiaomi">X</span><div><h3>Xiaomi</h3><span class="badge guides">Guides / Info</span></div></header>
+            <p>Xiaomi/Redmi/POCO ADB and Fastboot info, safe reboot/mode switching and MIUI workflow guidance. No Mi Account or Mi Auth bypass; unsupported vendor flows are documented as out of scope.</p>
+            <ul class="chips"><li>ADB / Fastboot</li><li>Guides</li><li>No auth bypass</li></ul>
+          </article>
+          <article class="platform-card">
+            <header><span class="platform-mark huawei">H</span><div><h3>Huawei</h3><span class="badge experimental">Experimental</span></div></header>
+            <p>Huawei/Honor ADB/Fastboot info, EMUI/MagicOS/HarmonyOS workflow guides and an experimental HiSilicon VCOM FRP erase that requires user-supplied xloader/fastboot images with optional SHA-256 checks. No unlock-code bypass.</p>
+            <ul class="chips"><li>VCOM loader</li><li>Fastboot FRP</li><li>Guides</li></ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="screenshots">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot"></span> Application screenshots</p>
+          <h2>Matrix Mode by default, with Dark and Light themes</h2>
+          <p class="section-sub">Captured from the real offscreen Qt UI with demo paths and sample audit entries. Click any screenshot to enlarge it.</p>
+        </div>
+        <div class="gallery">
+          <figure class="gallery-item wide">
+            <a href="screenshots/apple.png" data-lightbox="Apple platform page">
+              <img src="screenshots/apple.png" width="1440" height="900" alt="Apple platform page with device status, guided jailbreak flow entry and operation cards">
+            </a>
+            <figcaption>Apple platform page — native device info, activation, unlock, jailbreak and USB writer operations.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="screenshots/apple-guided-flow.png" data-lightbox="Apple guided jailbreak flow">
+              <img src="screenshots/apple-guided-flow.png" width="1100" height="980" alt="Guided Apple jailbreak flow dialog showing device status, checklist and activity log">
+            </a>
+            <figcaption>Guided Apple jailbreak flow with live device summary and confirmation-gated steps.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="screenshots/qualcomm.png" data-lightbox="Qualcomm platform page">
+              <img src="screenshots/qualcomm.png" width="1440" height="900" alt="Qualcomm platform page with ADB, Fastboot and EDL operations">
+            </a>
+            <figcaption>Qualcomm page — native ADB/Fastboot, EDL planning, flashing and FRP routing.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="screenshots/samsung.png" data-lightbox="Samsung platform page">
+              <img src="screenshots/samsung.png" width="1440" height="900" alt="Samsung platform page with modem AT and ADB operations">
+            </a>
+            <figcaption>Samsung page — modem AT workflows and native ADB reboots.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="screenshots/settings.png" data-lightbox="Settings page">
+              <img src="screenshots/settings.png" width="1440" height="900" alt="Settings page with theme, safety options and optional source paths">
+            </a>
+            <figcaption>Per-user settings overlay with theme preview, optional paths and environment diagnostics.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="screenshots/help-safety.png" data-lightbox="Help and safety page">
+              <img src="screenshots/help-safety.png" width="1440" height="900" alt="Help and safety page with quick start, risk levels and platform checklists">
+            </a>
+            <figcaption>Help &amp; Safety — quick start, risk-level legend, platform checklists and troubleshooting.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="screenshots/audit-log.png" data-lightbox="Audit log">
+              <img src="screenshots/audit-log.png" width="1440" height="900" alt="Audit log page with level filters and colored log entries">
+            </a>
+            <figcaption>Searchable, level-filtered audit log with local file output.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="screenshots/mediatek.png" data-lightbox="MediaTek platform page">
+              <img src="screenshots/mediatek.png" width="1440" height="900" alt="MediaTek platform page with BROM, DA and scatter operations">
+            </a>
+            <figcaption>MediaTek page — experimental BROM/PreLoader/DA and scatter tooling.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot"></span> What makes it different</p>
+          <h2>Native protocol stack, safety first, no magic boxes</h2>
+        </div>
+        <div class="feature-grid">
+          <article class="feature">
+            <span class="feature-icon">⌁</span>
+            <h3>Native USB protocols</h3>
+            <p>ADB with RSA authentication, Fastboot, Qualcomm Sahara/Firehose, MediaTek BROM/DA, Unisoc transport descriptors, Apple usbmux/lockdown/AFC and DFU/recovery are implemented in Python with PyUSB and cryptography. No external <code>adb.exe</code> or <code>fastboot.exe</code> launchers.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon">◈</span>
+            <h3>Risk-aware operations</h3>
+            <p>Every operation has an explicit risk level, dry-run preview where supported and confirmation tokens for destructive steps such as <code>ERASE_FRP</code>, <code>FLASH_PACKAGE</code> or <code>ERASE:&lt;disk&gt;</code>.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon">▤</span>
+            <h3>Audit everything locally</h3>
+            <p>Session logs are mirrored to <code>%LOCALAPPDATA%\TurboFlash\logs</code>, filterable by level in the app, and exportable from the dockable log panel. Nothing is uploaded.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon">⌘</span>
+            <h3>GUI and JSON CLI</h3>
+            <p>The same plugin registry powers all 11 desktop pages and the <code>python -m turboflash.cli</code> command groups, so automation and manual work share one implementation.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon">⚙</span>
+            <h3>Verified optional inputs</h3>
+            <p>Bootra1n ISO, runtime-fetched jailbreak/sideload tools and user-supplied helper entries are checked with pinned SHA-256 and size metadata before use. Missing or mismatched files fail safely.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon">◎</span>
+            <h3>Offline and transparent</h3>
+            <p>No dongle, no online account, no telemetry. Online Apple activation endpoints are only contacted by explicit operations, and every RE-informed feature is mapped to evidence reports in the repository.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="download">
+      <div class="container download-grid">
+        <div>
+          <div class="section-head left">
+            <p class="eyebrow"><span class="dot"></span> Release 0.3.0</p>
+            <h2>Download and verify</h2>
+            <p class="section-sub">Tagged releases are built on GitHub Actions for Windows x64. Artifacts are unsigned unless maintainers configure the optional signing secrets.</p>
+          </div>
+          <ul class="artifact-list">
+            <li><code>TurboFlash-Setup-0.3.0.exe</code><span>Inno Setup installer</span></li>
+            <li><code>TurboFlash-0.3.0-portable.zip</code><span>Portable one-folder app</span></li>
+            <li><code>SHA256SUMS.txt</code><span>SHA-256 checksums for release artifacts</span></li>
+          </ul>
+          <div class="hero-actions">
+            <a class="button primary" href="https://github.com/TribeWarez/TurboFlash/releases/latest" rel="noopener">Open latest release</a>
+            <a class="button secondary" href="https://github.com/TribeWarez/TurboFlash/releases" rel="noopener">All releases</a>
+          </div>
+          <p class="fine-print">Verify checksums before running a downloaded build. The packaged executable uses a <code>requireAdministrator</code> manifest because driver switching, DFU handling and raw USB writes need elevation.</p>
+        </div>
+        <div class="code-card">
+          <div class="code-tabs" role="tablist" aria-label="Install examples">
+            <button class="code-tab active" type="button" data-tab="ps" role="tab" aria-selected="true">PowerShell</button>
+            <button class="code-tab" type="button" data-tab="cli" role="tab" aria-selected="false">CLI</button>
+            <button class="code-tab" type="button" data-tab="py" role="tab" aria-selected="false">From source</button>
+          </div>
+          <pre class="code-panel active" data-panel="ps"><code># Verify the release artifacts
+Get-FileHash .\TurboFlash-Setup-0.3.0.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+
+# Launch the installed or portable app
+.\TurboFlash\TurboFlash.exe</code></pre>
+          <pre class="code-panel" data-panel="cli"><code># Device scan and JSON output
+python -m turboflash.cli detect all
+python -m turboflash.cli apple device-info
+python -m turboflash.cli qualcomm edl-plan --package "D:\firmware"
+
+# Destructive actions support dry-run previews
+python -m turboflash.cli qualcomm frp-reset --dry-run
+python -m turboflash.cli apple unlock-status --path auto</code></pre>
+          <pre class="code-panel" data-panel="py"><code>git clone https://github.com/TribeWarez/TurboFlash.git
+cd TurboFlash
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,build]"
+.\.venv\Scripts\python.exe -m turboflash</code></pre>
+          <button class="copy-button" type="button" data-copy>Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="whats-new">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot"></span> Highlights in 0.3.0</p>
+          <h2>New in this release</h2>
+        </div>
+        <div class="timeline">
+          <article><span class="tag">Apple</span><h3>Native tr4mpass-derived unlock flow</h3><p><code>unlock-status</code> and <code>unlock-flow</code> implement Path A (A5–A11 checkm8, ramdisk/SSH, patched mobileactivationd, activation record, AFC2 deletescript) and Path B (A12+ identity/session activation) with <code>online-activate</code> and <code>probe-albert</code>. Hardware validation remains pending.</p></article>
+          <article><span class="tag">Apple</span><h3>Dopamine and legacy jailbreak orchestration</h3><p>Pinned Dopamine v3.0.13 IPA support for supported iOS 15+ devices joins the Carbon web / EverPwnage 32-bit legacy paths in the guided flow, with Sileo/Zebra/rootless artifact detection.</p></article>
+          <article><span class="tag">Qualcomm</span><h3>Unified FRP reset router</h3><p><code>frp-reset</code> routes Fastboot or EDL FRP erase with explicit confirmation tokens; EDL entry only happens when <code>auto_edl</code> is opted in. Fastboot FRP can likewise opt into an EDL fallback.</p></article>
+          <article><span class="tag">Huawei</span><h3>HiSilicon VCOM FRP helper</h3><p>Experimental <code>frp-erase-vcom</code> uploads user-supplied xloader/fastboot images over the clean-room VCOM protocol, waits for Fastboot and erases <code>frp</code>. No vendor loader binaries are bundled.</p></article>
+          <article><span class="tag">UI</span><h3>Matrix Mode polish and accessibility</h3><p>Frameless title bar, grouped sidebar sections, dashboard KPI cards and environment table, searchable/filterable operation pages, scroll-safe guided flow, themed controls and updated Help &amp; Safety copy.</p></article>
+          <article><span class="tag">Release</span><h3>Open-source project polish</h3><p>Fresh screenshots, documentation site, changelog, contributing/security/code-of-conduct guides, issue templates, GitHub Pages deployment and CI/release workflows for Windows artifacts.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="roadmap">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot"></span> Planned modules</p>
+          <h2>Roadmap</h2>
+          <p class="section-sub">Priorities are tracked in <a href="https://github.com/TribeWarez/TurboFlash/blob/main/PLAN.md" rel="noopener">PLAN.md</a>. Hardware-dependent work stays clearly separated from mock-tested features.</p>
+        </div>
+        <div class="roadmap-grid">
+          <article><span class="phase">Next</span><h3>Hardware validation matrix</h3><p>Owner-authorized device runs for native ADB/Fastboot, Samsung AT/FRP, Qualcomm EDL read/write, MediaTek BROM/DA, Huawei VCOM, Apple checkm8 Path A/B and USB writer flows, with results recorded per operation.</p></article>
+          <article><span class="phase">Next</span><h3>Unified device session workbench</h3><p>Live device registry, mode-change tracking, multi-device tabs, operation queue/history and exportable diagnostic bundles across all platform pages.</p></article>
+          <article><span class="phase">Planned</span><h3>Qualcomm firmware studio</h3><p>Loader matching by chip/type, package diffing, richer GPT/partition explorer and resumable verification for rawprogram/patch packages.</p></article>
+          <article><span class="phase">Planned</span><h3>Apple device lifecycle suite</h3><p>Native ramdisk/payload inventory, blob and activation-record workspace, Sileo/Zebra package management over SSH, and guided Path A/B hardware runbooks.</p></article>
+          <article><span class="phase">Planned</span><h3>MediaTek DA2 + NAND/NOR</h3><p>Vendor DA2/XML support where users supply files, scatter-guided partition selection and validated PMT/legacy storage read paths (kept out of scope until a clean-room protocol is validated).</p></article>
+          <article><span class="phase">Exploring</span><h3>Unisoc clean-room FDL</h3><p>FDL1/FDL2 handshake, storage detection and partition backup/write only if a clean-room validated specification becomes available; placeholders stay explicit until then.</p></article>
+          <article><span class="phase">Planned</span><h3>Plugin SDK &amp; automation</h3><p>Stable plugin contract, scriptable workflow runner, batch profiles with dry-run previews and richer machine-readable CLI output schemas.</p></article>
+          <article><span class="phase">Planned</span><h3>Release engineering</h3><p>Signed builds when a certificate is available, reproducible packaging checks, documentation versioning and deeper protocol/fuzz/UI coverage in CI.</p></article>
+        </div>
+        <div class="roadmap-note">
+          <strong>Explicitly out of scope:</strong> UMT dongle/credit bypasses, QcFire anti-tool bypasses, Mi Account/Mi Auth bypass, Qualcomm SLA/VIP loader bypass, vendor unlock-code generation, fused Huawei <code>.uhl</code> handling, and redistribution of vendor binaries, firmware, loaders or ramdisk images.
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="community">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot"></span> Community &amp; project</p>
+          <h2>Open source under the MIT License</h2>
+          <p class="section-sub">Issues, pull requests and evidence-backed bug reports are welcome. Keep destructive operations behind confirmation tokens and dry-run support, and never post device identifiers or activation records in public issues.</p>
+        </div>
+        <div class="link-grid">
+          <a class="link-card" href="https://github.com/TribeWarez/TurboFlash/blob/main/CONTRIBUTING.md" rel="noopener"><strong>Contributing</strong><span>Dev setup, checks and PR expectations</span></a>
+          <a class="link-card" href="https://github.com/TribeWarez/TurboFlash/blob/main/SECURITY.md" rel="noopener"><strong>Security policy</strong><span>Responsible disclosure and privacy</span></a>
+          <a class="link-card" href="https://github.com/TribeWarez/TurboFlash/blob/main/CODE_OF_CONDUCT.md" rel="noopener"><strong>Code of conduct</strong><span>Contributor Covenant 2.1</span></a>
+          <a class="link-card" href="https://github.com/TribeWarez/TurboFlash/blob/main/CHANGELOG.md" rel="noopener"><strong>Changelog</strong><span>Release history and notes</span></a>
+          <a class="link-card" href="https://github.com/TribeWarez/TurboFlash/blob/main/THIRD_PARTY_NOTICES.md" rel="noopener"><strong>Third-party notices</strong><span>Dependencies, licenses and attribution</span></a>
+          <a class="link-card" href="https://github.com/TribeWarez/TurboFlash/issues" rel="noopener"><strong>Issues</strong><span>Report bugs and request features</span></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/turboflash.png" width="28" height="28" alt="">
+        <div>
+          <strong>TurboFlash</strong>
+          <span>Multi-vendor mobile device servicing toolkit</span>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/TribeWarez/TurboFlash" rel="noopener">GitHub</a>
+        <a href="https://github.com/TribeWarez/TurboFlash/blob/main/README.md" rel="noopener">README</a>
+        <a href="https://github.com/TribeWarez/TurboFlash/blob/main/LICENSE" rel="noopener">MIT License</a>
+        <a href="https://github.com/TribeWarez/TurboFlash/releases" rel="noopener">Releases</a>
+      </div>
+      <p class="footer-copy">© 2026 TurboFlash Contributors · turboflash.tribewarez.com · Owner-authorized servicing only.</p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox" aria-label="Image preview">
+    <form method="dialog">
+      <button class="lightbox-close" aria-label="Close preview">×</button>
+    </form>
+    <img id="lightbox-image" src="" alt="">
+    <p id="lightbox-caption"></p>
+  </dialog>
+
+  <script src="site.js"></script>
+</body>
+</html>

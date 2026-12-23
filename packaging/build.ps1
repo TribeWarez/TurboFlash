@@ -133,13 +133,14 @@ if ($pyWork -ne $build) { Remove-PathWithRetry $pyWork | Out-Null }
 $exe = Join-Path $dist 'TurboFlash\TurboFlash.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw "Expected executable missing: $exe" }
 
+# Sign the exe (and installer below when built) before archiving so the
+# portable ZIP contains the signed executable.
+$signScript = Join-Path $PSScriptRoot 'sign.ps1'
+& $signScript -Files @($exe) -RequireSign:$RequireSign
+
 # Portable ZIP
 $zip = Join-Path $dist "TurboFlash-$Version-portable.zip"
 Compress-Archive -Path (Join-Path $dist 'TurboFlash') -DestinationPath $zip -CompressionLevel Optimal -Force
-
-# Sign the exe (and installer below when built)
-$signScript = Join-Path $PSScriptRoot 'sign.ps1'
-& $signScript -Files @($exe) -RequireSign:$RequireSign
 
 # Inno Setup installer (optional; skipped when ISCC is not installed)
 $installer = $null

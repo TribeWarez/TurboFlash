@@ -7,6 +7,7 @@ required.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import plistlib
 import socket
@@ -14,7 +15,7 @@ import ssl
 import struct
 import tempfile
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ from typing import Any
 USBMUX_DEFAULT_ADDRESS = ("127.0.0.1", 27015)
 LOCKDOWN_PORT = 62078
 SERVICE_AFP = "com.apple.afc"
+SERVICE_AFP2 = "com.apple.afc2"
 SERVICE_DIAGNOSTICS = "com.apple.mobile.diagnostics_relay"
 SERVICE_INSTALLATION = "com.apple.mobile.installation_proxy"
 SERVICE_MOBILEACTIVATION = "com.apple.mobileactivationd"
@@ -661,6 +663,10 @@ class AfcClient:
     def fclose(self, handle: int) -> None:
         self._op_data(self.OP_FILE_CLOSE, struct.pack("<Q", handle))
 
+    def rename(self, old_path: str, new_path: str) -> None:
+        payload = old_path.encode("utf-8") + b"\0" + new_path.encode("utf-8") + b"\0"
+        self._op_data(self.OP_RENAME_PATH, payload)
+
     def set_file_contents(self, path: str, data: bytes) -> None:
         handle = self.fopen(path, "w")
         try:
@@ -696,6 +702,16 @@ def read_device_values(keys: Iterable[str], udid: str | None = None,
             if value is not None and not isinstance(value, (dict, list, bytes, bytearray)):
                 out[key] = str(value)
     return out
+
+
+@contextlib.contextmanager
+def afc_service(udid: str | None = None, service: str = SERVICE_AFP,
+                timeout: float = 8.0) -> Iterator[AfcClient]:
+    """Yield an AfcClient bound to an arbitrary AFC service (afc or afc2)."""
+    with _lockdown(udid, timeout) as client:
+        with client.start_service(service, require_tls=False) as svc:
+            with AfcClient(svc) as afc:
+                yield afc
 
 
 def afc_put(udid: str | None, local_path: str, remote_path: str,
@@ -809,11 +825,21 @@ def install_ipa(udid: str | None, ipa_path: str,
                     raise AppleNativeError(f"Installation {status}: {response}")
 
 
+def _plist_data_bytes(value: Any) -> bytes:
+    """Serialize a plist value as XML bytes (libimobiledevice plist_data_from_plist)."""
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    return plistlib.dumps(value, fmt=plistlib.FMT_XML)
+
+
 def _mobileactivation_command(udid: str | None, command: str, value: Any = None,
-                              timeout: float = 15.0) -> dict[str, Any]:
+                              timeout: float = 15.0, **extra: Any) -> dict[str, Any]:
     payload: dict[str, Any] = {"Command": command}
     if value is not None:
         payload["Value"] = value
+    for key, extra_value in extra.items():
+        if extra_value is not None:
+            payload[key] = extra_value
     with _lockdown(udid, timeout) as client:
         with client.start_service(SERVICE_MOBILEACTIVATION) as service:
             response = service.send_recv_plist(payload)
@@ -851,12 +877,28 @@ def create_activation_session_info(udid: str | None) -> Any:
 
 
 def create_activation_info_with_session(udid: str | None, handshake_response: Any) -> Any:
-    response = _mobileactivation_command(udid, "CreateTunnel1ActivationInfoRequest", handshake_response)
+    # libimobiledevice serializes the handshake response plist to XML bytes and
+    # sends it as Value for CreateTunnel1ActivationInfoRequest.
+    value = _plist_data_bytes(handshake_response)
+    response = _mobileactivation_command(udid, "CreateTunnel1ActivationInfoRequest", value)
     return response.get("Value")
 
 
 def handle_activation_record(udid: str | None, record: dict[str, Any]) -> None:
     _mobileactivation_command(udid, "HandleActivationInfoRequest", record)
+
+
+def activate_with_session(udid: str | None, record: dict[str, Any],
+                          handshake_response: Any, timeout: float = 20.0) -> dict[str, Any]:
+    """Send HandleActivationInfoWithSessionRequest (libimobiledevice-compatible)."""
+    response = _mobileactivation_command(
+        udid,
+        "HandleActivationInfoWithSessionRequest",
+        _plist_data_bytes(record),
+        timeout=timeout,
+        ActivationResponseHeaders=handshake_response,
+    )
+    return response
 
 
 def post_sliver_activation(service_url: str, udid: str, activation_info: dict[str, Any],

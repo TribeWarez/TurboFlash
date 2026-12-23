@@ -1,13 +1,29 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "turboflash"
-version = "0.2.0"
-description = "Multi-suite device servicing toolkit (Samsung, Qualcomm, Apple) with a PySide6 UI"
+version = "0.3.0"
+description = "Native Windows desktop and CLI toolkit for inspecting and servicing mobile devices across Samsung, Qualcomm, Apple, MediaTek, Unisoc, Xiaomi and Huawei platforms"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "TurboFlash Contributors" }]
+keywords = ["android", "ios", "samsung", "qualcomm", "apple", "mediatek", "edl", "fastboot", "adb", "pyusb", "pyside6"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Hardware",
+    "Topic :: Utilities",
+]
 dependencies = [
     "PySide6>=6.6",
     "pyserial>=3.5",
@@ -15,6 +31,14 @@ dependencies = [
     "pyusb>=1.2",
     "cryptography>=41",
 ]
+
+[project.urls]
+Homepage = "https://turboflash.tribewarez.com"
+Repository = "https://github.com/TribeWarez/TurboFlash"
+Issues = "https://github.com/TribeWarez/TurboFlash/issues"
+Releases = "https://github.com/TribeWarez/TurboFlash/releases"
+Changelog = "https://github.com/TribeWarez/TurboFlash/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/TribeWarez/TurboFlash/blob/main/README.md"
 
 [project.optional-dependencies]
 dev = [

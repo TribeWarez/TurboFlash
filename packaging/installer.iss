@@ -1,7 +1,9 @@
 #define MyAppName "TurboFlash"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.3.0"
 #define MyAppPublisher "TurboFlash Contributors"
-#define MyAppURL "https://github.com/TribeWarez/TurboFlash"
+#define MyAppURL "https://turboflash.tribewarez.com"
+#define MyAppIssuesURL "https://github.com/TribeWarez/TurboFlash/issues"
+#define MyAppReleasesURL "https://github.com/TribeWarez/TurboFlash/releases"
 #define MyAppExeName "TurboFlash.exe"
 
 [Setup]
@@ -10,8 +12,8 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-AppSupportURL={#MyAppURL}
-AppUpdatesURL={#MyAppURL}
+AppSupportURL={#MyAppIssuesURL}
+AppUpdatesURL={#MyAppReleasesURL}
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes

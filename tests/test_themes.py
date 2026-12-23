@@ -69,6 +69,10 @@ def test_stylesheets_use_active_palette():
         assert theme.sidebar_bg in qss
         assert "QCheckBox::indicator" in qss
         assert "QToolTip" in qss
+        assert "QFrame#operationCard:focus" in qss
+        assert "QListWidget#modelPickerList" in qss
+        assert "QLabel#navSectionLabel" in qss
+        assert "QFrame#deviceStickyHeader" in qss
     assert len(set(sheets.values())) == 3
     assert build_stylesheet("light") == sheets["light"]
 

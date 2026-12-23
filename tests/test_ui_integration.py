@@ -117,7 +117,7 @@ def test_dashboard_refresh_all_updates_cards(qtbot, tmp_path, monkeypatch):
 def test_app_version_flag(capsys):
     assert app_main(["--version"]) == 0
     out = capsys.readouterr().out
-    assert "TurboFlash 0.2.0" in out
+    assert "TurboFlash 0.3.0" in out
 
 
 def test_app_smoke_test_flag(tmp_path, monkeypatch):

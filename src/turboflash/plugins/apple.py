@@ -8,6 +8,7 @@ import shlex
 import shutil
 import tempfile
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,7 @@ from turboflash.core.paths import resource_path
 from turboflash.core.process import ProcessResult, run_process
 from turboflash.core.settings import Settings
 from turboflash.core.trust import allow_unverified
-from turboflash.device import apple_native
+from turboflash.device import apple_native, apple_unlock
 from turboflash.device.apple import (
     deactivate_activation,
     get_irecovery_info,
@@ -184,6 +185,22 @@ class ApplePlugin(Plugin):
                           "Patch MobileGestalt plist (Mode B ShouldHactivate)",
                           "Mode B local plist transform: set CacheExtra[a6vjPkzcRjrsXmniFsm0dg]=true (ShouldHactivate) in a MobileGestalt cache file and write a binary plist copy for root/SSH ramdisk deployment.",
                           self.id, RiskLevel.SAFE, BackendKind.NATIVE),
+            OperationSpec("unlock_status",
+                          "Unlock flow status (Path A checkm8 / Path B session)",
+                          "Read-only unlock plan ported from tr4mpass: probe a DFU or normal-mode Apple device, resolve chip CPID/ECID/name, checkm8 vulnerability, auto-selected or forced path (Path A checkm8 for A5-A11 in DFU; Path B identity manipulation + session activation for A12+ in DFU), PWND state and cellular/WiFi signal info.",
+                          self.id, RiskLevel.SAFE, BackendKind.NATIVE),
+            OperationSpec("unlock_flow",
+                          "Run unlock flow (Path A checkm8 / Path B session)",
+                          "Owner-authorized activation-lock unlock pipeline ported from tr4mpass. Path A (A5-A11 in DFU): native checkm8 exploit + PWND verify, iBSS/iBEC/DeviceTree/TrustCache/ramdisk upload + bootx, SSH rw mount/AFMI patch/mobileactivationd replacement, activation record build/submit, AFC2 deletescript cleanup (Setup.app rename, purplebuddy, record/cache purge) and activation verification. Path B (A12+ in DFU): DFU_ABORT to recovery, serial PWND marker via iBoot setenv/saveenv, reboot to normal iOS, signal detection, drmHandshake (offline local or online Albert), CreateTunnel1ActivationInfoRequest, A12+ record submit via HandleActivationInfoWithSessionRequest, deletescript cleanup and verification. Requires CONFIRM.",
+                          self.id, RiskLevel.DESTRUCTIVE, BackendKind.NATIVE, requires_confirmation=True, experimental=True),
+            OperationSpec("online_activate",
+                          "Online activation via Albert (--activate-only)",
+                          "Owner-authorized online activation flow from tr4mpass: session info, online drmHandshake and deviceActivation requests to albert.apple.com, then HandleActivationInfoWithSessionRequest and activation-state verification. Contacts Apple activation endpoints; requires CONFIRM.",
+                          self.id, RiskLevel.DESTRUCTIVE, BackendKind.NATIVE, requires_confirmation=True, experimental=True),
+            OperationSpec("probe_albert",
+                          "Probe Albert drmHandshake (IngestBody dump)",
+                          "Read-only probe: decodes CollectionBlob/IngestBody from the device session info, reports HandshakeRequestMessage size, POSTs the session info to Albert drmHandshake (no deviceActivation) and reports the response keys.",
+                          self.id, RiskLevel.CAUTION, BackendKind.NATIVE, experimental=True),
             OperationSpec("fetch_tools",
                           "Fetch pinned jailbreak/sideload tools",
                           "Download pinned external tools into the local Apple tools folder: PlumeSign v2.7.3 (MIT, Apple-ID IPA signing), primepwn Windows release (GPL-3.0, A4 BootROM pwn + pwned A5/A6 image upload), Cydia Webview Modifier deb (MIT), and Dopamine v3.0.13 IPA (MIT, rootless semi-untethered iOS 15+ jailbreak). Nothing is bundled; files are SHA-256/size verified before use.",
@@ -1266,6 +1283,232 @@ class ApplePlugin(Plugin):
         return OperationResult.success(
             f"Patched MobileGestalt cache: ShouldHactivate={data['value']} -> {output_path}", data)
 
+    # ------------------------------------------- tr4mpass unlock flow (Path A/B)
+    def _make_unlock_runtime(self, ctx: OperationContext) -> Any:
+        factory = getattr(self, "unlock_runtime_factory", None)
+        if callable(factory):
+            return factory(ctx)
+        ssh_user = (ctx.get("ssh_user", "").strip()
+                    or str(self.settings.adv("apple_ssh_user", apple_unlock.DEFAULT_SSH_USER) or "")
+                    or apple_unlock.DEFAULT_SSH_USER)
+        ssh_password = (ctx.get("ssh_password", "")
+                        or str(self.settings.adv("apple_ssh_password", apple_unlock.DEFAULT_SSH_PASSWORD) or "")
+                        or apple_unlock.DEFAULT_SSH_PASSWORD)
+        ssh_host = ctx.get("ssh_host", "").strip() or apple_unlock.DEFAULT_SSH_HOST
+        return apple_unlock.NativeUnlockRuntime(
+            self.settings, self._usb_dll_dirs(),
+            ssh_user=ssh_user, ssh_password=ssh_password, ssh_host=ssh_host)
+
+    @staticmethod
+    def _close_unlock_runtime(runtime: Any) -> None:
+        close = getattr(runtime, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+
+    def _probe_unlock_device(self, ctx: OperationContext, runtime: Any) -> tuple[
+            apple_unlock.UnlockDevice, dict[str, str], dict[str, str], list[str]]:
+        notes: list[str] = []
+        dfu_info: dict[str, str] = {}
+        normal_info: dict[str, str] = {}
+        try:
+            dfu_info = runtime.dfu_info(timeout=4.0) or {}
+        except Exception as exc:
+            notes.append(f"DFU probe failed: {exc}")
+        if dfu_info:
+            dev = apple_unlock.device_from_values(dfu_info, is_dfu=True)
+        else:
+            try:
+                normal_info = runtime.normal_values(timeout=10.0) or {}
+            except Exception as exc:
+                notes.append(f"normal-mode probe failed: {exc}")
+            dev = (apple_unlock.device_from_values(normal_info) if normal_info
+                   else apple_unlock.UnlockDevice())
+        notes.extend(apple_unlock.apply_id_overrides(
+            dev, ctx.get("cpid", "").strip(), ctx.get("ecid", "").strip()))
+        return dev, dfu_info, normal_info, notes
+
+    def _unlock_options(self, ctx: OperationContext, dev: apple_unlock.UnlockDevice) -> dict[str, Any]:
+        try:
+            ssh_port = int(ctx.get("ssh_port") or self.settings.adv_int("apple_ssh_port", 2222))
+            ssh_timeout = float(ctx.get("ssh_timeout") or 120.0)
+            ramdisk_timeout = float(ctx.get("ramdisk_timeout") or ssh_timeout or 120.0)
+            pwn_timeout = float(ctx.get("pwn_timeout") or 75.0)
+            recovery_timeout = float(ctx.get("recovery_timeout") or apple_unlock.DEFAULT_RECOVERY_WAIT)
+            normal_timeout = float(ctx.get("normal_timeout") or apple_unlock.DEFAULT_NORMAL_WAIT)
+        except ValueError as exc:
+            raise apple_unlock.UnlockError(f"Invalid numeric unlock option: {exc}") from exc
+        overrides = {key: ctx.get(key, "").strip() for key in apple_unlock.RAMDISK_IMAGE_CANDIDATES}
+        product_type = ctx.get("product_type", "").strip() or dev.product_type
+        images = apple_unlock.resolve_ramdisk_images(
+            self.settings.ramdisks_root, product_type, overrides)
+        patched_mad = ctx.get("patched_mad", "").strip() or str(
+            self.settings.adv("apple_patched_mad", "") or "").strip()
+        if not patched_mad:
+            candidate = Path(self.settings.apple_tools_dir) / "mobileactivationd"
+            if candidate.is_file():
+                patched_mad = str(candidate)
+        signing_key = ctx.get("signing_key", "").strip() or str(
+            self.settings.adv("apple_signing_key", "") or "").strip()
+        session_mode = ctx.get("session_mode", "offline").strip().lower() or "offline"
+        if session_mode not in {"offline", "online"}:
+            raise apple_unlock.UnlockError("session_mode must be 'offline' or 'online'")
+        return {
+            "images": images,
+            "product_type": product_type,
+            "patched_mad": patched_mad,
+            "ssh_port": ssh_port,
+            "ssh_timeout": ssh_timeout,
+            "ramdisk_timeout": ramdisk_timeout,
+            "pwn_timeout": pwn_timeout,
+            "recovery_timeout": recovery_timeout,
+            "normal_timeout": normal_timeout,
+            "jbinit_patcher": ctx.get("jbinit_patcher", "").strip(),
+            "signing_key": signing_key,
+            "session_mode": session_mode,
+        }
+
+    def _op_unlock_status(self, ctx: OperationContext) -> OperationResult:
+        runtime = self._make_unlock_runtime(ctx)
+        try:
+            dev, dfu_info, normal_info, notes = self._probe_unlock_device(ctx, runtime)
+        finally:
+            self._close_unlock_runtime(runtime)
+        if not dfu_info and not normal_info:
+            return OperationResult.failure(
+                "No Apple device found in DFU or normal mode. Put the device in DFU mode "
+                "for Path A/B selection." + (f" ({'; '.join(notes)})" if notes else ""))
+        plan = apple_unlock.build_unlock_plan(dev, ctx.get("path", "auto").strip() or "auto")
+        data = {"device": asdict(dev), "plan": plan, "dfu": dfu_info,
+                "normal": normal_info, "notes": notes}
+        msg = (f"Unlock plan: path={plan['path'] or 'none'}, chip={plan['chip'] or 'unknown'}, "
+               f"CPID={plan['cpid'] or '?'}, DFU={str(plan['is_dfu_mode']).lower()}, "
+               f"PWND={plan['pwnd'] or 'no'}; " + "; ".join(plan["reasons"]))
+        return OperationResult.success(msg, data)
+
+    def _op_unlock_flow(self, ctx: OperationContext) -> OperationResult:
+        if not ctx.confirmed():
+            return OperationResult.failure(
+                "Confirmation required: the unlock flow exploits DFU/BootROM, modifies the "
+                "filesystem and activation state, and reboots the device. Pass confirm=CONFIRM.")
+        path_force = ctx.get("path", "auto").strip().lower() or "auto"
+        if path_force not in {"auto", "a", "b", "path_a", "path_b"}:
+            return OperationResult.failure("Invalid path: use auto, a (Path A) or b (Path B).")
+        try:
+            options = self._unlock_options(ctx, apple_unlock.device_from_values({}))
+        except apple_unlock.UnlockError as exc:
+            return OperationResult.failure(str(exc))
+
+        if ctx.dry_run:
+            dry_dev = apple_unlock.UnlockDevice(
+                cpid=apple_unlock.parse_hex_int(ctx.get("cpid", "")),
+                ecid=apple_unlock.parse_hex_int(ctx.get("ecid", "")),
+                product_type=ctx.get("product_type", "").strip(),
+                is_dfu_mode=True,
+            )
+            plan = apple_unlock.build_unlock_plan(dry_dev, path_force)
+            missing = apple_unlock.missing_ramdisk_images(options["images"])
+            dry_data = {"dry_run": True, "path": path_force, "plan": plan, "options": options,
+                        "missing_ramdisk_images": missing}
+            hint = ""
+            if path_force in {"a", "path_a"} and missing:
+                hint = " (WARNING missing ramdisk images: " + ", ".join(missing) + ")"
+            msg = (f"Dry run: would probe the DFU device, auto-select/force Path A or Path B "
+                   f"(path={path_force}), run checkm8/ramdisk/SSH/activation/deletescript "
+                   f"(Path A) or DFU-abort/identity/session/deletescript (Path B), then verify "
+                   f"ActivationState.{hint}")
+            return OperationResult.success(msg, dry_data)
+
+        runtime = self._make_unlock_runtime(ctx)
+        data: dict[str, Any] = {}
+        try:
+            dev, dfu_info, normal_info, notes = self._probe_unlock_device(ctx, runtime)
+            if not dfu_info and not normal_info:
+                return OperationResult.failure(
+                    "No Apple device found in DFU or normal mode." +
+                    (f" ({'; '.join(notes)})" if notes else ""))
+            plan = apple_unlock.build_unlock_plan(dev, path_force)
+            data = {"plan": plan, "device": asdict(dev), "notes": notes}
+            if not plan["path"]:
+                return OperationResult.failure(
+                    "No compatible unlock path for this device: " + "; ".join(plan["reasons"]),
+                    data)
+            options = self._unlock_options(ctx, dev)
+            data["options"] = options
+            ctx.log(f"Unlock flow plan: path={plan['path']} chip={plan['chip'] or 'unknown'} "
+                    f"CPID=0x{dev.cpid:04x} ECID=0x{dev.ecid:x}")
+            if plan["path"] == "path_a":
+                report = apple_unlock.run_path_a(
+                    runtime, dev, options, log=ctx.log, progress=ctx.progress,
+                    cancel=ctx.cancelled)
+            else:
+                report = apple_unlock.run_path_b(
+                    runtime, dev, options, log=ctx.log, progress=ctx.progress,
+                    cancel=ctx.cancelled)
+            data.update({"report": report, "device": report.get("device", asdict(dev))})
+            return OperationResult.success(
+                f"Unlock flow ({plan['path']}) completed: ActivationState="
+                f"{report.get('activation_state') or '?'}.", data)
+        except Exception as exc:
+            return OperationResult.failure(f"Unlock flow failed: {exc}", data)
+        finally:
+            self._close_unlock_runtime(runtime)
+
+    def _op_online_activate(self, ctx: OperationContext) -> OperationResult:
+        if not ctx.confirmed():
+            return OperationResult.failure(
+                "Confirmation required: online activation contacts albert.apple.com and submits "
+                "an activation record. Pass confirm=CONFIRM.")
+        if ctx.dry_run:
+            return OperationResult.success(
+                "Dry run: would read normal-mode session info, POST drmHandshake and "
+                "deviceActivation to albert.apple.com, submit HandleActivationInfoWithSessionRequest "
+                "and verify ActivationState (tr4mpass --activate-only).")
+        runtime = self._make_unlock_runtime(ctx)
+        try:
+            values = runtime.normal_values(timeout=15.0) or {}
+            if not values:
+                return OperationResult.failure(
+                    "No normal-mode Apple device found with lockdownd available.")
+            dev = apple_unlock.device_from_values(values)
+            report = apple_unlock.run_online_activation(
+                runtime, dev, log=ctx.log, progress=ctx.progress, cancel=ctx.cancelled)
+            return OperationResult.success(
+                f"Online activation complete: ActivationState={report.get('activation_state')}.",
+                {"report": report})
+        except Exception as exc:
+            return OperationResult.failure(f"Online activation failed: {exc}")
+        finally:
+            self._close_unlock_runtime(runtime)
+
+    def _op_probe_albert(self, ctx: OperationContext) -> OperationResult:
+        if ctx.dry_run:
+            return OperationResult.success(
+                "Dry run: would read session info, decode CollectionBlob/IngestBody and POST "
+                "the session info to Albert drmHandshake only (no deviceActivation).")
+        runtime = self._make_unlock_runtime(ctx)
+        try:
+            values = runtime.normal_values(timeout=15.0) or {}
+            if not values:
+                return OperationResult.failure(
+                    "No normal-mode Apple device found with lockdownd available.")
+            udid = str(values.get("UniqueDeviceID") or "") or None
+            session_info = runtime.create_session_info(udid)
+            if not isinstance(session_info, dict):
+                return OperationResult.failure("Could not read activation session info.")
+            report = apple_unlock.probe_albert(session_info, post=runtime.http_post)
+            return OperationResult.success(
+                f"Albert probe: IngestBody present={str(report.get('ingest_body_present')).lower()}, "
+                f"HandshakeRequestMessage={report.get('handshake_request_message_size', 0)} bytes, "
+                f"drmHandshake parsed={str(report.get('response_parsed')).lower()}, "
+                f"response={report.get('response_size', 0)} bytes.", report)
+        except Exception as exc:
+            return OperationResult.failure(f"Albert probe failed: {exc}")
+        finally:
+            self._close_unlock_runtime(runtime)
+
     # -------------------------------------------- jailbreak / sideload / DFU
     def _run_logged(self, ctx: OperationContext, args: list[str], *, timeout: float = 60.0,
                     cwd: str | None = None, env: dict[str, str] | None = None) -> ProcessResult:
@@ -2158,6 +2401,14 @@ class ApplePlugin(Plugin):
             return self._op_activation_record_verify(ctx)
         if op_id == "mobilegestalt_patch":
             return self._op_mobilegestalt_patch(ctx)
+        if op_id == "unlock_status":
+            return self._op_unlock_status(ctx)
+        if op_id == "unlock_flow":
+            return self._op_unlock_flow(ctx)
+        if op_id == "online_activate":
+            return self._op_online_activate(ctx)
+        if op_id == "probe_albert":
+            return self._op_probe_albert(ctx)
         if op_id == "fetch_tools":
             return self._op_fetch_tools(ctx)
         if op_id == "sideload_ipa":

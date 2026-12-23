@@ -401,13 +401,12 @@ class PluginPage(QWidget):
         top.addWidget(self.last_scan_label)
         top.addStretch(1)
         models = self._variant_models()
-        variants_summary = supported_variants_summary(self.plugin.id)
-        self.supported_variants_label = QLabel(
-            f"{len(models)} documented models & variants — {variants_summary}")
+        self.supported_variants_label = QLabel(f"{len(models)} documented models & variants")
         self.supported_variants_label.setObjectName("opHint")
-        self.supported_variants_label.setWordWrap(True)
         self.supported_variants_label.setToolTip(
-            f"{variants_summary}\n\nOpen the searchable model/variant picker for the full documented list.")
+            "Open Models to search the full documented model/variant list.")
+        self.supported_variants_label.setAccessibleName(
+            f"{len(models)} documented models and variants")
         top.addWidget(self.supported_variants_label)
         self.variant_picker_btn = IconButton("Models", "search", color_role="text_soft", icon_size=13)
         self.variant_picker_btn.setObjectName("ghostButton")
@@ -453,9 +452,9 @@ class PluginPage(QWidget):
         if self.plugin.id == "apple":
             flow_card, _flow_outer, flow_body = _section_card(
                 "iOS jailbreak flow",
-                "Guided owner-authorized workflow: verify Mode B activation → fetch verified tools → "
-                "Carbon web / EverPwnage jailbreak → Cydia → iocaste untether → OpenSSH → "
-                "pinned Cydia tweak install.")
+                "Guided owner-authorized workflow: verify activation → fetch verified tools → "
+                "Dopamine rootless (iOS 15+) or Carbon/EverPwnage (32-bit legacy) → "
+                "Cydia/Sileo + untether → OpenSSH → pinned tweak install.")
             flow_row = QHBoxLayout()
             flow_row.setSpacing(10)
             self.apple_flow_hint = QLabel(
@@ -1389,6 +1388,88 @@ class PluginPage(QWidget):
             values = dlg.values()
             dry = values.pop("dry_run", "0") == "1"
             return values, dry, True
+        if key == ("apple", "unlock_status"):
+            dlg = InputDialog(
+                self, spec.title,
+                "Read-only unlock plan (tr4mpass Path A checkm8 / Path B session): probes a DFU or "
+                "normal-mode Apple device, resolves CPID/ECID/chip from the chip database and reports "
+                "the selected path, PWND state and cellular/WiFi signal info.",
+                [("combo", "path", "Path selection", ["auto", "a", "b"], "auto"),
+                 ("line", "cpid", "CPID override (hex, optional)", ""),
+                 ("line", "ecid", "ECID override (hex, optional)", "")])
+            if dlg.exec() != InputDialog.Accepted:
+                return None
+            return dlg.values(), False, False
+        if key == ("apple", "unlock_flow"):
+            dlg = InputDialog(
+                self, spec.title,
+                "Native unlock flow ported from tr4mpass. Path A (A5-A11 in DFU): checkm8 exploit, PWND "
+                "verify, iBSS/iBEC/DeviceTree/TrustCache/ramdisk upload + bootx, SSH rw mount + AFMI patch, "
+                "patched mobileactivationd upload, activation record submit, AFC2 deletescript cleanup and "
+                "activation verify. Path B (A12+ in DFU): DFU_ABORT to recovery, serial PWND marker via "
+                "iBoot setenv/saveenv, reboot to normal, signal detection, drmHandshake (offline/online), "
+                "session activation record, deletescript cleanup and verify. Leave file fields blank to "
+                "use the Apple ramdisk folder (<ProductType>/iBSS.img4, iBEC.img4, DeviceTree.img4, "
+                "trustcache.img4, ramdisk.img4) and the tools-folder mobileactivationd.",
+                [("combo", "path", "Path selection", ["auto", "a", "b"], "auto"),
+                 ("line", "cpid", "CPID override (hex, optional)", ""),
+                 ("line", "ecid", "ECID override (hex, optional)", ""),
+                 ("line", "product_type", "ProductType for ramdisk lookup (optional)", ""),
+                 ("file", "ibss", "iBSS image override (optional)", ""),
+                 ("file", "ibec", "iBEC image override (optional)", ""),
+                 ("file", "devicetree", "DeviceTree image override (optional)", ""),
+                 ("file", "trustcache", "TrustCache image override (optional)", ""),
+                 ("file", "ramdisk", "Ramdisk image override (optional)", ""),
+                 ("file", "patched_mad", "Patched mobileactivationd (Path A, optional)", ""),
+                 ("line", "ssh_host", "Ramdisk SSH host (blank = 127.0.0.1)", ""),
+                 ("int", "ssh_port", "Ramdisk SSH port",
+                  self.settings.adv_int("apple_ssh_port", 2222), 1024, 65535),
+                 ("line", "ssh_user", "Ramdisk SSH user",
+                  str(self.settings.adv("apple_ssh_user", "root") or "root")),
+                 ("line", "ssh_password", "Ramdisk SSH password",
+                  str(self.settings.adv("apple_ssh_password", "alpine") or "alpine")),
+                 ("int", "ssh_timeout", "SSH/ramdisk timeout (seconds)", 120, 10, 900),
+                 ("file", "signing_key", "AccountToken ECDSA P-256 PEM key (optional)",
+                  str(self.settings.adv("apple_signing_key", "") or "")),
+                 ("combo", "session_mode", "Path B drmHandshake mode",
+                  ["offline", "online"], "offline"),
+                 dry_field],
+                warning="DESTRUCTIVE / OWNER-AUTHORIZED ONLY: exploits BootROM DFU (checkm8) or "
+                        "manipulates recovery identity, modifies the filesystem/activation records, "
+                        "replaces mobileactivationd and reboots the device. Use only on devices you "
+                        "own or are authorized to service.")
+            if dlg.exec() != InputDialog.Accepted:
+                return None
+            values = dlg.values()
+            dry = values.pop("dry_run", "0") == "1"
+            return values, dry, True
+        if key == ("apple", "online_activate"):
+            dlg = InputDialog(
+                self, spec.title,
+                "Online activation flow from tr4mpass (--activate-only): reads normal-mode session info, "
+                "POSTs drmHandshake and deviceActivation to albert.apple.com, submits the resulting record "
+                "with HandleActivationInfoWithSessionRequest and verifies ActivationState.",
+                [dry_field],
+                warning="DESTRUCTIVE / OWNER-AUTHORIZED ONLY: contacts Apple activation endpoints and "
+                        "changes the device activation state.")
+            if dlg.exec() != InputDialog.Accepted:
+                return None
+            values = dlg.values()
+            dry = values.pop("dry_run", "0") == "1"
+            return values, dry, True
+        if key == ("apple", "probe_albert"):
+            dlg = InputDialog(
+                self, spec.title,
+                "Read-only probe (tr4mpass --probe-albert): reads session info from a normal-mode device, "
+                "decodes CollectionBlob/IngestBody for inspection, reports HandshakeRequestMessage size, "
+                "POSTs the session info to Albert drmHandshake only and lists response keys. No "
+                "deviceActivation request and no filesystem changes.",
+                [dry_field])
+            if dlg.exec() != InputDialog.Accepted:
+                return None
+            values = dlg.values()
+            dry = values.pop("dry_run", "0") == "1"
+            return values, dry, False
         # No inputs: iso_verify, adb_info, fastboot_info, device_info, guides
         return {}, False, spec.requires_confirmation
 
@@ -2737,7 +2818,7 @@ class SettingsPage(QWidget):
 
         # Trusted helpers
         card, _o, b = _section_card("Trusted helpers",
-                                    "SHA-256 pins for external helper binaries TurboFlash invokes (manifests/tool_hashes.toml). Files are hashed locally; nothing is uploaded.")
+                                    "Optional external helper SHA-256 pins from manifests/tool_hashes.toml. Native Apple, ADB, Fastboot, Qualcomm and MediaTek backends need no external helper binaries; runtime-fetched tools are verified against pinned hashes in code. Files are hashed locally; nothing is uploaded.")
         self.chk_allow_unverified_helpers = QCheckBox("Allow unverified helper hashes (only if you intentionally updated a helper — not recommended)")
         b.addWidget(self.chk_allow_unverified_helpers)
         self.trust_status = QLabel("")
@@ -3108,8 +3189,8 @@ class HelpPage(QWidget):
         sections = [
             ("Quick start", """
 <ol style="margin-left:-20px;">
-<li><b>Check Settings</b> — make sure the tool/source paths and bootra1n ISO point to the right folders on this PC.</li>
-<li><b>Dashboard → Scan all devices</b> — see connected Samsung, Qualcomm and Apple devices at a glance.</li>
+<li><b>Check Settings</b> — confirm optional local paths (Apple ramdisk folder, Apple tools cache, bootra1n ISO, Qualcomm/MediaTek loader files) and the theme.</li>
+<li><b>Dashboard → Scan all devices</b> — see connected Samsung, Qualcomm, Apple and additional vendor devices at a glance.</li>
 <li><b>Open a platform page</b> — read device info first; only run FRP/activation actions on devices you own or are authorized to repair.</li>
 <li><b>Review the activity log</b> — copy or save it before closing if you need a record. Every operation is also written to the audit log.</li>
 </ol>"""),
@@ -3128,8 +3209,9 @@ class HelpPage(QWidget):
             ("Apple", """
 <p><b>Normal mode:</b> read model, iOS version, serial and activation state natively via usbmux/lockdown.</p>
 <p><b>Activation / iCloud:</b> offline Mode B activation (<code>activation-bypass</code>) plus the local <code>icloud-fix</code> IC-Info.sisv backend; <code>activation-status</code> reports ActivationState and MobileGestalt ShouldHactivate.</p>
+<p><b>Unlock flow (tr4mpass Path A / Path B):</b> <code>unlock-status</code> shows the read-only plan (chip, checkm8 vulnerability, auto/forced path, PWND state, cellular/WiFi signal). <code>unlock-flow</code> runs the owner-authorized pipeline: Path A (A5-A11 in DFU) native checkm8 exploit, PWND verify, iBSS/iBEC/DeviceTree/TrustCache/ramdisk upload + <code>bootx</code>, SSH rw mount/AFMI patch, patched <code>mobileactivationd</code> upload, activation record submit, AFC2 deletescript cleanup (Setup.app rename, purplebuddy, record/cache purge) and activation verification; Path B (A12+ in DFU) DFU_ABORT to recovery, serial PWND marker via iBoot <code>setenv</code>/<code>saveenv</code>, reboot to normal, signal detection, drmHandshake (offline local or online Albert), <code>CreateTunnel1ActivationInfoRequest</code>, A12+ record via <code>HandleActivationInfoWithSessionRequest</code>, deletescript cleanup and verification. <code>online-activate</code> is the tr4mpass <code>--activate-only</code> Albert flow; <code>probe-albert</code> dumps IngestBody + drmHandshake response keys without deviceActivation. All destructive operations require <code>CONFIRM</code> and support dry-run plans.</p>
 <p><b>SSH ramdisk:</b> for checkm8-class devices (currently iPhone 6 / iPhone7,2 and iPad mini 2 / iPad4,4–4,6) in DFU mode. Run TurboFlash as Administrator. The native USB transport handles DFU/recovery transfers, uploads the ramdisk, starts a native usbmux SSH tunnel and waits for SSH (root/alpine). Do not unplug during the boot chain.</p>
-<p><b>Jailbreak / sideload:</b> use <b>Open guided flow…</b> on the Apple page for the full owner-authorized workflow: verify Mode B activation → fetch SHA-256-pinned tools → prepare jailbreak (Carbon web in device Safari at <code>http://carbon.sep.lol/</code> for 32-bit iOS 8.0-9.3.6, or EverPwnage IPA sideload for iOS 7.x/alternatives) → detect Cydia → install <code>iocaste untether</code> in Cydia (iOS 9.3.5/9.3.6; add repo <code>https://lukezgd.github.io/repo</code>, package <code>com.staturnz.iocaste</code>) → install OpenSSH → optionally install the pinned CydiaWebviewModifier deb over SSH. <code>jailbreak-status</code> reports Cydia/untether/OpenSSH artifacts; <code>deb-install</code> runs <code>dpkg -i</code> on a jailbroken device with OpenSSH (root/alpine). Sideloaded developer apps on iOS 9 can fail verification with <code>ApplicationVerificationFailed 0xe800800d</code> (MIS/online-auth device identity); use Carbon web instead.</p>
+<p><b>Jailbreak / sideload:</b> use <b>Open guided flow…</b> on the Apple page for the full owner-authorized workflow: verify activation → fetch SHA-256-pinned tools → prepare jailbreak (Dopamine v3.0.13 IPA for supported iOS 15+ devices, Carbon web in device Safari at <code>http://carbon.sep.lol/</code> for 32-bit iOS 8.0-9.3.6, or EverPwnage IPA sideload for iOS 7.x/alternatives) → detect Cydia or rootless <code>/var/jb</code> artifacts → install <code>iocaste untether</code> in Cydia (iOS 9.3.5/9.3.6; add repo <code>https://lukezgd.github.io/repo</code>, package <code>com.staturnz.iocaste</code>) → install OpenSSH → optionally install the pinned CydiaWebviewModifier deb over SSH. <code>jailbreak-status</code> reports Cydia/untether/OpenSSH and Dopamine/rootless artifacts; <code>deb-install</code> runs <code>dpkg -i</code> on a jailbroken device with OpenSSH (root/alpine). Sideloaded developer apps on iOS 9 can fail verification with <code>ApplicationVerificationFailed 0xe800800d</code> (MIS/online-auth device identity); use Carbon web instead.</p>
 <p><b>DFU pwn handling:</b> <code>dfu-status</code> classifies CPID/family/PWND. A4-era devices use <code>dfu-pwn</code> (primepwn over USB); A5/A5X/A6 devices require external checkm8-a5 hardware (RP2040/Pi Pico, Arduino + USB Host Shield, or Wii a5mate) and are verified after reconnecting; <code>dfu-send-image</code> uploads iBSS/iBEC via primepwn once PWND is reported. A7+ uses the ramdisk-boot pwn-only flow.</p>
 <p><b>Activation deactivate:</b> owner-authorized servicing only; sends <code>DeactivateRequest</code> natively to <code>com.apple.mobileactivationd</code> and never contacts remote activation services or handles credentials.</p>
 <p><b>bootra1n USB writer:</b> verify the ISO (SHA-256 + hybrid MBR/ISO9660), select a physical USB disk, type <code>ERASE:&lt;disk number&gt;</code> or the disk serial, then write. Every volume on the disk is overwritten; use a disposable drive and make sure it is not your system/boot disk.</p>"""),

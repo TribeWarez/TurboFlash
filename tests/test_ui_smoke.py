@@ -56,6 +56,11 @@ def test_main_window_builds_and_switches_pages(tmp_path, monkeypatch):
     assert window.nav_section_titles == [
         "Overview", "Core Platforms", "Additional Chipsets & Brands", "System"]
     assert len(window._nav_divider_rows) == 3
+    # Section/divider rows must not also paint item text under their custom widgets (causes underlines).
+    for row in window._nav_section_rows + window._nav_divider_rows:
+        item = window.nav.item(row)
+        assert item.text() == ""
+        assert window.nav.itemWidget(item) is not None
     assert list(window._row_by_key.keys()) == [
         "dashboard", "samsung", "qualcomm", "apple", "mediatek", "unisoc", "xiaomi", "huawei",
         "audit", "help", "settings",
@@ -80,6 +85,16 @@ def test_main_window_builds_and_switches_pages(tmp_path, monkeypatch):
     assert window.stack.currentWidget() is window.settings_page
     window.show()
     app.processEvents()
+    # Section headings and dividers must not be clipped by the nav item padding.
+    from PySide6.QtWidgets import QLabel
+    for row in window._nav_section_rows:
+        wrap = window.nav.itemWidget(window.nav.item(row))
+        label = wrap.findChild(QLabel)
+        assert label is not None
+        assert wrap.height() >= label.sizeHint().height()
+    for row in window._nav_divider_rows:
+        wrap = window.nav.itemWidget(window.nav.item(row))
+        assert wrap.height() >= 1
     window.close()
     app.processEvents()
 
@@ -154,6 +169,10 @@ def test_input_dialog_values():
     vals = dlg.values()
     assert vals == {"port": "COM9", "mode": "recovery", "dry": "1", "num": "7",
                     "folder": "C:/tmp", "file": "C:/tmp/a.bin"}
+    assert dlg.accessibleName() == "Test"
+    assert dlg._widgets["port"].accessibleName() == "Port"
+    assert dlg._widgets["num"].accessibleName() == "Number"
+    assert dlg._widgets["folder"].accessibleName() == "Folder"
     dlg.close()
 
 
@@ -279,8 +298,10 @@ def test_global_search_bar_filters_platforms_and_operations(tmp_path):
     assert window.search_field_combo.findText("Flash type") >= 0
     assert window.search_field_combo.findText("Processor") >= 0
     assert window.search_field_combo.findText("Phone variant") >= 0
-    assert "ALE-L21" in window.pages["huawei"].supported_variants_label.text()
-    assert "iPhone7,2" in window.pages["apple"].supported_variants_label.text()
+    assert "models" in window.pages["huawei"].supported_variants_label.text()
+    assert "models" in window.pages["apple"].supported_variants_label.text()
+    assert "ale-l21" in {m.casefold() for m in window.pages["huawei"]._variant_models()}
+    assert "iphone7,2" in {m.casefold() for m in window.pages["apple"]._variant_models()}
     huawei_card = window.dashboard.platform_cards["huawei"]
     assert "models" in huawei_card.variants_label.text()
     assert "ALE-L21" in huawei_card.variants_label.toolTip()
@@ -367,8 +388,117 @@ def test_global_search_bar_filters_platforms_and_operations(tmp_path):
     assert not window.search_summary_label.isVisible()
     assert all(not card.isHidden() for page in window.pages.values() for card in page.cards)
     assert all(not card.isHidden() for card in window.dashboard.platform_cards.values())
+    # Selecting a model from a platform's picker applies a Phone variant search.
+    window.pages["huawei"].variant_chosen.emit("ALE-L21")
+    app.processEvents()
+    assert window.global_search.text() == "ALE-L21"
+    assert window.search_field_combo.currentText() == "Phone variant"
+    assert window.stack.currentWidget() is window.pages["huawei"]
+    assert "ALE-L21" in window.dashboard.platform_cards["huawei"].variants_label.toolTip()
     window.close()
     app.processEvents()
+
+
+def test_platform_page_header_sticky_sections_and_model_picker(tmp_path):
+    app = get_app()
+    settings = load_settings(user_path="")
+    settings.advanced["auto_refresh_on_open"] = False
+    audit = AuditLogger(log_dir=tmp_path / "logs")
+    from PySide6.QtWidgets import QLabel, QScrollArea
+
+    from turboflash.plugins.generic_adb import HuaweiPlugin
+    from turboflash.plugins.qualcomm import QualcommPlugin
+    from turboflash.ui.dialogs import ModelPickerDialog
+    from turboflash.ui.pages import OPS_SECTION_ORDER, PluginPage, operation_section
+
+    plugin = QualcommPlugin(
+        settings, edl_transport_factory=lambda s: (_ for _ in ()).throw(AssertionError("no transport")))
+    page = PluginPage(plugin, settings, audit)
+    assert page.platform_badge.text() == "Ready"
+    assert page.page_title_label.text() == "Qualcomm"
+    chips = [lbl.text() for lbl in page.capability_chips.findChildren(QLabel, "capabilityChip")]
+    assert "EDL / Firehose" in chips and "ADB/Fastboot" in chips
+
+    assert page.sticky_header.objectName() == "deviceStickyHeader"
+    for widget in (page.device_label, page.refresh_btn, page.progress,
+                   page.status_label, page.cancel_btn, page.supported_variants_label,
+                   page.variant_picker_btn):
+        assert page.sticky_header.isAncestorOf(widget)
+    scroll = page.findChild(QScrollArea, "opsScroll")
+    assert scroll is not None and not scroll.isAncestorOf(page.sticky_header)
+
+    specs = {op.id: op for op in plugin.operations()}
+    assert operation_section(specs["adb_info"]) == "Info"
+    assert operation_section(specs["edl_info"]) == "Recovery / EDL"
+    assert operation_section(specs["edl_flash_partition"]) == "Flashing"
+    assert operation_section(specs["edl_frp_erase"]) == "Destructive"
+    assert [name for name, _count in page.ops_sections] == list(OPS_SECTION_ORDER)
+    assert sum(count for _name, count in page.ops_sections) == len(page.visible_cards())
+    headers = [lbl.text() for lbl in page.findChildren(QLabel, "opsSectionHeader")]
+    assert f"Info ({dict(page.ops_sections)['Info']})" in headers
+    assert any(h.startswith("Destructive (") for h in headers)
+
+    for card in page.cards:
+        assert card.focusPolicy() == Qt.StrongFocus
+        assert card.spec.title in card.accessibleName()
+        assert card.run_btn.accessibleName()
+    page.close()
+
+    huawei = PluginPage(HuaweiPlugin(settings), settings, audit)
+    models = huawei._variant_models()
+    assert "ale-l21" in {m.casefold() for m in models}
+    dlg = ModelPickerDialog(huawei, "Huawei models & variants", models)
+    assert dlg.list_widget.count() == len(models)
+    assert dlg.search_edit.accessibleName() == "Search models or variants"
+    dlg.search_edit.setText("ALE-L21")
+    app.processEvents()
+    shown = [dlg.list_widget.item(i).text().casefold() for i in range(dlg.list_widget.count())]
+    assert shown and all("ale-l21" in name for name in shown)
+    assert dlg.selected_model().casefold() in shown
+    assert dlg.count_label.text().startswith("1 of") or "of" in dlg.count_label.text()
+    dlg.close()
+    huawei.close()
+
+
+def test_settings_environment_table_and_path_actions(tmp_path, monkeypatch):
+    app = get_app()
+    settings = load_settings(user_path="")
+    ramdisk = tmp_path / "ramdisk"
+    tools = tmp_path / "apple_tools"
+    ramdisk.mkdir()
+    tools.mkdir()
+    iso = tmp_path / "bootra1n.iso"
+    iso.write_bytes(b"iso")
+    settings.paths["apple_ramdisk_dir"] = str(ramdisk)
+    settings.paths["apple_tools_dir"] = str(tools)
+    settings.bootra1n["iso"] = str(iso)
+    settings.user_config_path = str(tmp_path / "settings.json")
+    from turboflash.ui import pages as pages_module
+    from turboflash.ui.pages import SettingsPage
+
+    page = SettingsPage(settings, AuditLogger(log_dir=tmp_path / "logs"))
+    assert len(page.env_table.rows) == 4
+    assert page.env_table.summary_label.text().startswith("3/3")
+    assert page.env_table.rows[0]["badge"].text() == "Found"
+
+    row = page._path_rows["apple_ramdisk_dir"]
+    assert row.status_badge.text() == "Found"
+    row.copy_btn.click()
+    assert app.clipboard().text() == str(ramdisk)
+    opened = []
+    fake_desktop = type("FakeDesktop", (), {
+        "openUrl": staticmethod(lambda url: opened.append(url.toLocalFile()) or True)})
+    monkeypatch.setattr(pages_module, "QDesktopServices", fake_desktop)
+    row.open_btn.click()
+    assert len(opened) == 1 and Path(opened[0]) == ramdisk
+
+    row.set_value("")
+    assert row.status_badge.text() == "Optional"
+    assert not row.copy_btn.isEnabled() and not row.open_btn.isEnabled()
+    iso_row = page._path_rows["_bootra1n_iso"]
+    iso_row.set_value("")
+    assert iso_row.status_badge.text() == "Missing"
+    page.close()
 
 
 def test_dashboard_card_hierarchy_and_environment_table(tmp_path, monkeypatch):

@@ -65,7 +65,11 @@ jobs:
           if ($manifest -notmatch "version=`"$escaped\.0`"") {
             throw "packaging/TurboFlash.manifest version does not match $version.0."
           }
-          Write-Host "Release tag $tag matches package version $version."
+          $changelog = Get-Content -LiteralPath "CHANGELOG.md" -Raw
+          if ($changelog -notmatch "(?m)^## \[$escaped\]") {
+            throw "CHANGELOG.md does not contain a '## [$version]' entry."
+          }
+          Write-Host "Release tag $tag matches package version $version (CHANGELOG entry present)."
 
       - name: Ruff lint
         run: python -m ruff check src tests
@@ -111,7 +115,7 @@ jobs:
           if (-not $log) { throw "No audit log written by packaged smoke test." }
           Get-Content -LiteralPath $log.FullName -Tail 3
 
-      - name: Verify release artifacts
+      - name: Verify release artifacts and checksums
         run: |
           $ErrorActionPreference = "Stop"
           $version = (& python -c "import turboflash; print(turboflash.__version__)").Trim()
@@ -124,7 +128,19 @@ jobs:
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath $file)) { throw "Missing release artifact: $file" }
           }
+          $sums = Get-Content -LiteralPath "dist\SHA256SUMS.txt" | Where-Object { $_.Trim() }
+          if ($sums.Count -lt 3) { throw "SHA256SUMS.txt has fewer than 3 entries." }
+          foreach ($line in $sums) {
+            if ($line -notmatch '^([0-9a-f]{64})\s+(.+)$') { throw "Malformed SHA256SUMS line: $line" }
+            $expected = $Matches[1].ToLowerInvariant()
+            $name = $Matches[2].Trim()
+            $artifact = Join-Path "dist" $name
+            if (-not (Test-Path -LiteralPath $artifact)) { throw "Checksummed artifact missing: $name" }
+            $actual = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) { throw "SHA-256 mismatch for $name (expected $expected, got $actual)." }
+          }
           Get-Content -LiteralPath "dist\SHA256SUMS.txt"
+          Write-Host "Verified $($sums.Count) release artifact checksum(s)."
           Get-ChildItem -LiteralPath "dist" | Select-Object Name, Length
 
       - name: Upload workflow artifacts
@@ -152,8 +168,10 @@ jobs:
           if ($files.Count -lt 3) {
             throw "Expected installer, portable ZIP and SHA256SUMS.txt; found $($files.Count) file(s)."
           }
+          $version = (& python -c "import turboflash; print(turboflash.__version__)").Trim()
           $releaseFlags = @()
-          if ($tag -match '-') { $releaseFlags += '--prerelease' }
+          # Mark PEP 440 prerelease versions (e.g. 0.4.0rc1) and hyphen tags as pre-releases.
+          if (($version -notmatch '^\d+\.\d+\.\d+$') -or ($tag -match '-')) { $releaseFlags += '--prerelease' }
           $ErrorActionPreference = "Continue"
           gh release view $tag *> $null
           $releaseExists = ($LASTEXITCODE -eq 0)

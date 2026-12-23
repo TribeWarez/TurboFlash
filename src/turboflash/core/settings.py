@@ -71,6 +71,11 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "apple_reboot_wait": 90,
         "apple_ic_info_file": "",
         "apple_ic_info_port": 18080,
+        # Apple unlock flow (tr4mpass Path A/B)
+        "apple_ssh_user": "root",
+        "apple_ssh_password": "alpine",
+        "apple_signing_key": "",
+        "apple_patched_mad": "",
     },
 }
 
